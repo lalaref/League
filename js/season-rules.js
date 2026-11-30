@@ -14,12 +14,24 @@ var SeasonRules = (function () {
       || matchesSeasonTwo(season.id)
       || Number(season.minGamesForRanking) === 5;
   }
+  function isSeasonThree(season) {
+    function matchesSeasonThree(value) {
+      value = text(value);
+      return /(?:season|s)\s*0?3\b/i.test(value) || /第\s*(?:三|3)\s*(?:季|屆)/.test(value);
+    }
+    if (typeof season === 'string') return matchesSeasonThree(season);
+    season = season || {};
+    var format = text(season.formatVersion || season.competitionFormat || season.format).toLowerCase();
+    return format === 'season3' || format === 'season-3' || format === 's3' || matchesSeasonThree(season.name) || matchesSeasonThree(season.id);
+  }
   function getDefaultSeason(seasons) {
     var list = seasons || [];
+    var activeS3 = list.filter(function (s) { return text(s.status).toLowerCase() === 'active' && isSeasonThree(s); });
     var activeS2 = list.filter(function (s) { return text(s.status).toLowerCase() === 'active' && isSeasonTwo(s); });
+    var anyS3 = list.filter(isSeasonThree);
     var anyS2 = list.filter(isSeasonTwo);
     var active = list.filter(function (s) { return text(s.status).toLowerCase() === 'active'; });
-    return activeS2[activeS2.length - 1] || anyS2[anyS2.length - 1] || active[active.length - 1] || list[list.length - 1] || null;
+    return activeS3[activeS3.length - 1] || anyS3[anyS3.length - 1] || activeS2[activeS2.length - 1] || anyS2[anyS2.length - 1] || active[active.length - 1] || list[list.length - 1] || null;
   }
   function getTeamDivision(team) {
     var value = text((team || {}).division);
@@ -145,5 +157,5 @@ var SeasonRules = (function () {
     };
   }
 
-  return { isSeasonTwo:isSeasonTwo, getDefaultSeason:getDefaultSeason, getTeamDivision:getTeamDivision, isReturningTeam:isReturningTeam, buildContext:buildContext, getDivisionNames:getDivisionNames, getExpectedOpponentIds:getExpectedOpponentIds, orderPlayoffBracketGames:orderPlayoffBracketGames, completePlayoffRounds:completePlayoffRounds };
+  return { isSeasonTwo:isSeasonTwo, isSeasonThree:isSeasonThree, getDefaultSeason:getDefaultSeason, getTeamDivision:getTeamDivision, isReturningTeam:isReturningTeam, buildContext:buildContext, getDivisionNames:getDivisionNames, getExpectedOpponentIds:getExpectedOpponentIds, orderPlayoffBracketGames:orderPlayoffBracketGames, completePlayoffRounds:completePlayoffRounds };
 })();

@@ -419,6 +419,9 @@
 
   function getDefaultSeason(seasons) {
     var list = seasons || [];
+    for (var s3 = 0; s3 < list.length; s3++) {
+      if (isActiveSeason(list[s3]) && isSeasonThree(list[s3])) return list[s3];
+    }
     for (var s1 = 0; s1 < list.length; s1++) {
       if (isActiveSeason(list[s1]) && isSeasonOne(list[s1])) return list[s1];
     }
@@ -439,6 +442,13 @@
       || /season\s*1/.test(name)
       || name.indexOf('第一') !== -1
       || String(season.minGamesForRanking || '') === '7';
+  }
+
+  function isSeasonThree(season) {
+    if (!season) return false;
+    var format = String(season.formatVersion || season.competitionFormat || season.format || '').toLowerCase();
+    var name = String(season.name || season.id || '').toLowerCase();
+    return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
   }
 
   // --- 渲染 H2H 對賽紀錄（需求 5.4）---
