@@ -117,8 +117,6 @@
     .day-meta { color: #888; font-size: 10px; font-weight: 600; margin-top: 3px; }
     .day-meta .warn { color: #fb923c; }
     .unavail-names { color: #fca5a5; font-size: 10px; margin-top: 3px; }
-    .slot-line { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin: 3px 0; }
-    .slot-no { color: #666; font-size: 10px; }
     .group-tag { display: inline-block; padding: 1px 5px; border-radius: 4px; background: #22303f; color: #7dd3fc; font-size: 10px; }
     .vs { color: #666; font-size: 11px; }
     .existing-line { color: #a0a0c0; font-size: 11px; }
@@ -129,6 +127,13 @@
     .unplaced-box h3 { margin: 0 0 8px; font-size: 12px; color: #fca5a5; }
     .unplaced-item { font-size: 12px; line-height: 1.55; margin-bottom: 6px; color: #e0e0e0; }
     .unplaced-item span { color: #fbbf24; }
+
+    /* Proposed matchup checkbox lines */
+    .prop-line { display: flex; align-items: center; gap: 7px; margin: 4px 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; flex-wrap: wrap; }
+    .prop-line:hover { background: #1a1a2e; }
+    .prop-line.is-checked { background: #231a10; border: 1px solid #7c4a12; }
+    .prop-check { width: 15px; height: 15px; accent-color: #f97316; cursor: pointer; flex: 0 0 auto; }
+    .prop-warning { color: #fca5a5; font-size: 11px; margin-left: 8px; }
 
     @media (max-width: 480px) {
       .suggest-controls { gap: 8px; }
@@ -212,7 +217,7 @@
 </div>
 
 <div class="nyp-section" id="suggestion-section" style="display:none">
-  <h2>Daily Matchup Suggestions — 每日對陣建議</h2>
+  <h2>Daily Matchup Suggestions — 每日對陣建議<span id="prop-warning" class="prop-warning" role="alert" hidden></span></h2>
   <div class="suggest-summary" id="suggest-summary"></div>
   <div class="nyp-table-wrap">
     <table class="nyp-table day-table">
@@ -347,8 +352,10 @@ var suggestBody  = document.getElementById('suggest-body');
 var unplacedBox  = document.getElementById('unplaced-box');
 var state = {
   seasonId: '', season: null, teams: [], games: [], rawGames: [],
-  availability: [], s3Groups: null, groupInfo: null, planText: '', loading: false
+  availability: [], s3Groups: null, groupInfo: null, planText: '', loading: false,
+  renderContext: null, poolKeys: {}
 };
+var proposals = {}; // matchupKey -> { homeId, awayId, date, group } (per-season localStorage)
 var SEASON3_PHASES = [
   { id: 'preliminary', name: '分組預賽' },
   { id: 'regular', name: '跨組對壘' },
@@ -384,6 +391,7 @@ gamesPerDayInput.addEventListener('change', function() { draw(); });
 phaseSelect.addEventListener('change', function() { draw(); });
 recomputeBtn.addEventListener('click', function() { if (state.seasonId) loadSeason(state.seasonId); });
 copyPlanBtn.addEventListener('click', copyPlan);
+suggestBody.addEventListener('change', onProposalChange);
 
 function getDefaultSeason(seasons) {
   if (typeof SeasonRules !== 'undefined') return SeasonRules.getDefaultSeason(seasons);
@@ -426,6 +434,7 @@ function loadSeason(seasonId) {
     state.loading = false;
     renderAvailability(state.availability, range.start, range.end, seasonId, results[3] || {}, results[4] || []);
     syncPhaseSelect();
+    loadProposals();
     draw();
   }).catch(function() {
     state.loading = false;
@@ -683,6 +692,7 @@ function render(games, teams, season) {
   loadingMsg.style.display = 'none';
 
   var context = SeasonRules.buildContext(teams || [], games || [], season || {});
+  state.renderContext = context;
   var groupInfo = resolveGroups(season, context, games);
   if (groupInfo.kind === 'group') applyGroupRules(context, groupInfo);
   else if (groupInfo.seasonThree) applyPhaseOnlyRules(context, groupInfo);
@@ -1196,24 +1206,90 @@ function candidateDates(start, end, extraDates) {
   return Object.keys(set).sort();
 }
 
-function poolFromRemaining(context, arrangedByTeam) {
-  var byName = {}, duplicateNames = false;
-  context.teamIds.forEach(function(id) {
-    var name = context.teamMap[id];
-    if (byName[name]) duplicateNames = true;
-    byName[name] = id;
-  });
-  if (duplicateNames) return [];
+function allRemainingMatchups(context, arrangedByTeam) {
   var out = [];
   SeasonRules.getDivisionNames(context).forEach(function(division) {
-    var solution = solveDivisionMatchups(division, context, arrangedByTeam);
-    if (!solution) return;
-    solution.matchups.forEach(function(matchup) {
-      var homeId = byName[matchup.home], awayId = byName[matchup.away];
-      if (homeId && awayId) out.push({ gameId: null, homeId: homeId, awayId: awayId, group: division });
-    });
+    var ids = (context.divisions[division] || []).slice();
+    for (var i = 0; i < ids.length; i++) {
+      for (var j = i + 1; j < ids.length; j++) {
+        var a = ids[i], b = ids[j];
+        if ((arrangedByTeam[a] || []).indexOf(b) !== -1) continue;
+        out.push({ gameId: null, homeId: a, awayId: b, group: division });
+      }
+    }
   });
   return out;
+}
+
+function matchupKey(homeId, awayId) {
+  return [String(homeId), String(awayId)].sort().join('|');
+}
+
+function weekKey(ymd) {
+  var d = parseYmd(ymd);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return toYmd(d);
+}
+
+function proposalStorageKey() { return 'allin_schedule_check_proposals_v1_' + state.seasonId; }
+
+function loadProposals() {
+  proposals = {};
+  try {
+    var raw = localStorage.getItem(proposalStorageKey());
+    if (raw) proposals = JSON.parse(raw) || {};
+  } catch (err) { proposals = {}; }
+}
+
+function saveProposals() {
+  try { localStorage.setItem(proposalStorageKey(), JSON.stringify(proposals)); } catch (err) { /* storage unavailable */ }
+}
+
+function flashProposalWarning(text) {
+  var el = document.getElementById('prop-warning');
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(flashProposalWarning.timer);
+  flashProposalWarning.timer = setTimeout(function() { el.hidden = true; }, 3200);
+}
+
+function onProposalChange(event) {
+  var box = event.target;
+  if (!box || !box.classList || !box.classList.contains('prop-check')) return;
+  var date = box.getAttribute('data-date');
+  var homeId = box.getAttribute('data-home');
+  var awayId = box.getAttribute('data-away');
+  var group = box.getAttribute('data-group') || '';
+  if (!date || !homeId || !awayId) return;
+  var key = matchupKey(homeId, awayId);
+  if (!box.checked) {
+    delete proposals[key];
+    saveProposals();
+    draw();
+    return;
+  }
+  var wk = weekKey(date);
+  var context = state.renderContext || {};
+  var teamMap = context.teamMap || {};
+  var poolKeys = state.poolKeys || {};
+  var conflictKey = null;
+  Object.keys(proposals).forEach(function(k) {
+    if (conflictKey || k === key || !poolKeys[k]) return;
+    var p = proposals[k];
+    if (!p || !p.date || weekKey(p.date) !== wk) return;
+    if (String(p.homeId) === String(homeId) || String(p.awayId) === String(homeId)
+      || String(p.homeId) === String(awayId) || String(p.awayId) === String(awayId)) conflictKey = k;
+  });
+  if (conflictKey) {
+    box.checked = false;
+    var conflict = proposals[conflictKey];
+    flashProposalWarning('本週已勾選 ' + (teamMap[conflict.homeId] || conflict.homeId) + ' vs ' + (teamMap[conflict.awayId] || conflict.awayId) + '，每隊每週只可安排一場');
+    return;
+  }
+  proposals[key] = { homeId: homeId, awayId: awayId, date: date, group: group };
+  saveProposals();
+  draw();
 }
 
 function suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam) {
@@ -1221,13 +1297,12 @@ function suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam) {
   var capacity = Math.min(6, Math.max(1, Number(gamesPerDayInput.value) || 2));
   var teamIds = context.teamIds;
   var unavailable = unavailableIndex();
-  var existing = {}, load = {}, booked = {};
+  var existing = {}, booked = {};
   teamIds.forEach(function(id) { booked[id] = {}; });
 
   state.rawGames.forEach(function(game) {
     if (!game.date || game.date < range.start || game.date > range.end) return;
     (existing[game.date] = existing[game.date] || []).push(game);
-    load[game.date] = (load[game.date] || 0) + 1;
     [game.homeTeamId, game.awayTeamId].forEach(function(id) { if (booked[id]) booked[id][game.date] = true; });
   });
 
@@ -1240,78 +1315,92 @@ function suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam) {
       group: groupLabelOf(game) || groupInfo.teamGroup[game.homeTeamId] || ''
     });
   });
-  if (!pool.length && groupInfo.kind !== 'none') { pool = poolFromRemaining(context, arrangedByTeam); poolKind = 'new'; }
+  if (!pool.length && groupInfo.kind !== 'none') { pool = allRemainingMatchups(context, arrangedByTeam); poolKind = 'new'; }
 
-  var assigned = [], unplaced = [], pending = pool.slice(), guard = 0;
+  var poolByKey = {};
+  pool.forEach(function(item) { poolByKey[matchupKey(item.homeId, item.awayId)] = item; });
+  state.poolKeys = poolByKey;
+
+  // 每隊每週只安排一場：已有日期的比賽及已勾選的建議都佔用該隊整週
+  var existingWeek = {};
+  state.rawGames.forEach(function(game) {
+    if (!game.date || !game.homeTeamId || !game.awayTeamId) return;
+    var wk = weekKey(looseYmd(game.date) || game.date);
+    (existingWeek[wk] = existingWeek[wk] || {});
+    existingWeek[wk][String(game.homeTeamId)] = true;
+    existingWeek[wk][String(game.awayTeamId)] = true;
+  });
+  var proposalWeek = {};
+  Object.keys(proposals).forEach(function(key) {
+    if (!poolByKey[key]) return;
+    var p = proposals[key];
+    if (!p || !p.date) return;
+    var wk = weekKey(p.date);
+    (proposalWeek[wk] = proposalWeek[wk] || {});
+    proposalWeek[wk][String(p.homeId)] = true;
+    proposalWeek[wk][String(p.awayId)] = true;
+  });
+
+  function weekBusy(teamId, ymd) {
+    var wk = weekKey(ymd);
+    return !!((existingWeek[wk] || {})[String(teamId)] || (proposalWeek[wk] || {})[String(teamId)]);
+  }
   function freeOn(teamId, ymd) {
     return !!teamId && !((booked[teamId] || {})[ymd]) && !((unavailable[ymd] || {})[teamId]);
   }
-  function feasibleDates(item) {
-    return dates.filter(function(ymd) {
-      return (load[ymd] || 0) < capacity && freeOn(item.homeId, ymd) && freeOn(item.awayId, ymd);
-    });
-  }
-  function restPenalty(item, ymd) {
-    var penalty = 0;
-    [item.homeId, item.awayId].forEach(function(id) {
-      var day = booked[id] || {};
-      if (day[addDaysYmd(ymd, -1)] || day[addDaysYmd(ymd, 1)]) penalty += 5;
-    });
-    return penalty;
-  }
-  function blockReason(item) {
-    var bothFree = dates.filter(function(ymd) { return freeOn(item.homeId, ymd) && freeOn(item.awayId, ymd); });
-    return bothFree.length
-      ? '可出賽的日子已排滿（每日上限 ' + capacity + ' 場）'
-      : '兩隊在日期範圍內沒有共同可出賽日';
+  function feasibleOn(item, ymd) {
+    return freeOn(item.homeId, ymd) && freeOn(item.awayId, ymd)
+      && !weekBusy(item.homeId, ymd) && !weekBusy(item.awayId, ymd);
   }
 
-  while (pending.length && guard++ < 500) {
-    var pickIndex = -1, pickOptions = null;
-    for (var i = 0; i < pending.length; i++) {
-      var options = feasibleDates(pending[i]);
-      if (!options.length) {
-        unplaced.push({ item: pending[i], reason: blockReason(pending[i]) });
-        pending.splice(i, 1);
-        pickIndex = -1;
-        break;
-      }
-      if (pickIndex === -1 || options.length < pickOptions.length) { pickIndex = i; pickOptions = options; }
-    }
-    if (pickIndex === -1) continue;
-    var item = pending.splice(pickIndex, 1)[0];
-    var bestDate = pickOptions[0], bestScore = Infinity;
-    pickOptions.forEach(function(ymd) {
-      var score = (load[ymd] || 0) * 10 + dates.indexOf(ymd) + restPenalty(item, ymd);
-      if (score < bestScore) { bestScore = score; bestDate = ymd; }
+  var candidates = {};
+  dates.forEach(function(ymd) {
+    var list = [];
+    Object.keys(proposals).forEach(function(key) {
+      var p = proposals[key];
+      if (!p || p.date !== ymd || !poolByKey[key]) return;
+      list.push({ item: poolByKey[key], proposed: true });
     });
-    assigned.push({ ymd: bestDate, item: item });
-    load[bestDate] = (load[bestDate] || 0) + 1;
-    [item.homeId, item.awayId].forEach(function(id) { booked[id][bestDate] = true; });
-  }
+    pool.forEach(function(item) {
+      if (proposals[matchupKey(item.homeId, item.awayId)]) return;
+      if (feasibleOn(item, ymd)) list.push({ item: item, proposed: false });
+    });
+    if (list.length) candidates[ymd] = list;
+  });
 
-  return { range: range, capacity: capacity, dates: dates, existing: existing, assigned: assigned, unplaced: unplaced, pool: pool, poolKind: poolKind, unavailable: unavailable };
+  var unplaced = [];
+  pool.forEach(function(item) {
+    if (proposals[matchupKey(item.homeId, item.awayId)]) return;
+    var any = dates.some(function(ymd) { return freeOn(item.homeId, ymd) && freeOn(item.awayId, ymd); });
+    if (!any) unplaced.push({ item: item, reason: '兩隊在日期範圍內沒有共同可出賽日' });
+  });
+
+  return { range: range, capacity: capacity, dates: dates, existing: existing, candidates: candidates, unplaced: unplaced, pool: pool, poolKind: poolKind, unavailable: unavailable };
 }
 
 function renderSuggestions(context, phaseGames, groupInfo, arrangedByTeam) {
   if (!suggestBody) return;
   var plan = suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam);
   var teamIds = context.teamIds;
-  var byDate = {};
-  plan.assigned.forEach(function(entry) { (byDate[entry.ymd] = byDate[entry.ymd] || []).push(entry.item); });
 
   suggestBody.innerHTML = '';
   suggestSummary.innerHTML = '';
-  var rows = 0, skipped = 0, lines = [];
+  var rows = 0, skipped = 0, lines = [], overCapacityDays = 0;
+
+  var proposalsByDate = {};
+  Object.keys(proposals).forEach(function(key) {
+    if (!state.poolKeys[key]) return;
+    var p = proposals[key];
+    if (!p || !p.date || p.date < plan.range.start || p.date > plan.range.end) return;
+    (proposalsByDate[p.date] = proposalsByDate[p.date] || []).push(p);
+  });
 
   plan.dates.forEach(function(ymd) {
-    var suggested = (byDate[ymd] || []).slice().sort(function(a, b) {
-      return String(a.group).localeCompare(String(b.group)) || String(context.teamMap[a.homeId]).localeCompare(String(context.teamMap[b.homeId]));
-    });
+    var dayCandidates = plan.candidates[ymd] || [];
     var existingGames = plan.existing[ymd] || [];
     var unavDay = plan.unavailable[ymd] || {};
     var unavail = teamIds.filter(function(id) { return !!unavDay[id]; });
-    if (!suggested.length && !existingGames.length && !unavail.length) { skipped++; return; }
+    if (!dayCandidates.length && !existingGames.length && !unavail.length) { skipped++; return; }
     rows++;
 
     var availableCount = teamIds.length - unavail.length;
@@ -1331,33 +1420,47 @@ function renderSuggestions(context, phaseGames, groupInfo, arrangedByTeam) {
       return '<div class="existing-line">已排 ' + esc(context.teamMap[game.homeTeamId] || game.homeTeamName || '') + ' vs '
         + esc(context.teamMap[game.awayTeamId] || game.awayTeamName || '') + (game.time ? ' ' + esc(game.time) : '') + '</div>';
     }).join('');
-    matchCell += suggested.map(function(item, index) {
-      var text = '<div class="slot-line"><span class="slot-no">' + (index + 1) + '.</span>'
-        + (item.group ? '<span class="group-tag">' + esc(item.group) + '</span>' : '')
-        + '<span class="nyp-opp">' + esc(context.teamMap[item.homeId] || item.homeId) + '</span><span class="vs">vs</span>'
-        + '<span class="nyp-opp">' + esc(context.teamMap[item.awayId] || item.awayId) + '</span>'
+
+    dayCandidates.sort(function(a, b) {
+      if (a.proposed !== b.proposed) return a.proposed ? -1 : 1;
+      return String(a.item.group).localeCompare(String(b.item.group))
+        || String(context.teamMap[a.item.homeId]).localeCompare(String(context.teamMap[b.item.homeId]));
+    });
+
+    var tickedCount = 0;
+    dayCandidates.forEach(function(entry) {
+      if (entry.proposed) tickedCount++;
+      matchCell += '<label class="prop-line' + (entry.proposed ? ' is-checked' : '') + '">'
+        + '<input type="checkbox" class="prop-check" data-date="' + ymd + '" data-home="' + esc(entry.item.homeId) + '" data-away="' + esc(entry.item.awayId) + '" data-group="' + esc(entry.item.group) + '"' + (entry.proposed ? ' checked' : '') + '>'
+        + (entry.item.group ? '<span class="group-tag">' + esc(entry.item.group) + '</span>' : '')
+        + '<span class="nyp-opp">' + esc(context.teamMap[entry.item.homeId] || entry.item.homeId) + '</span><span class="vs">vs</span>'
+        + '<span class="nyp-opp">' + esc(context.teamMap[entry.item.awayId] || entry.item.awayId) + '</span>'
         + (plan.poolKind === 'new' ? '<span class="new-flag">需新增</span>' : '')
-        + '</div>';
-      return text;
-    }).join('');
-    if (!suggested.length && !existingGames.length) matchCell += '<span class="cell-empty">—</span>';
+        + '</label>';
+    });
+
+    var totalOnDay = existingGames.length + tickedCount;
+    if (totalOnDay > plan.capacity) overCapacityDays++;
+    var dayMeta = '<div class="day-meta' + (totalOnDay > plan.capacity ? ' warn' : '') + '">已排 ' + existingGames.length + ' + 勾選 ' + tickedCount + ' 場（上限 ' + plan.capacity + '）</div>';
+    if (!dayCandidates.length && !existingGames.length) matchCell += '<span class="cell-empty">—</span>';
 
     var tr = document.createElement('tr');
-    tr.innerHTML = '<td><div class="day-name">' + esc(formatCnDate(ymd)) + '</div></td><td>' + availableCell + '</td><td>' + matchCell + '</td>';
+    tr.innerHTML = '<td><div class="day-name">' + esc(formatCnDate(ymd)) + '</div>' + dayMeta + '</td><td>' + availableCell + '</td><td>' + matchCell + '</td>';
     suggestBody.appendChild(tr);
+  });
 
-    if (suggested.length) {
-      lines.push(formatCnDate(ymd, true));
-      suggested.forEach(function(item) {
-        lines.push((item.group ? item.group + '　' : '') + (context.teamMap[item.homeId] || '') + ' vs ' + (context.teamMap[item.awayId] || ''));
-      });
-    }
+  Object.keys(proposalsByDate).sort().forEach(function(ymd) {
+    lines.push(formatCnDate(ymd, true));
+    proposalsByDate[ymd].forEach(function(p) {
+      lines.push((p.group ? p.group + '　' : '') + (context.teamMap[p.homeId] || '') + ' vs ' + (context.teamMap[p.awayId] || ''));
+    });
   });
 
   addChip(suggestSummary, plan.pool.length + ' 場需要編排', plan.pool.length ? 'warn' : 'ok');
-  addChip(suggestSummary, '已建議 ' + plan.assigned.length + ' 場', 'ok');
+  addChip(suggestSummary, '已勾選 ' + Object.keys(proposalsByDate).reduce(function(sum, d) { return sum + proposalsByDate[d].length; }, 0) + ' 場', 'ok');
   if (plan.unplaced.length) addChip(suggestSummary, '未能編排 ' + plan.unplaced.length + ' 場', 'warn');
   addChip(suggestSummary, '每日上限 ' + plan.capacity + ' 場', 'ok');
+  if (overCapacityDays) addChip(suggestSummary, overCapacityDays + ' 日超出每日上限', 'warn');
 
   unplacedBox.innerHTML = '';
   if (plan.unplaced.length) {
