@@ -132,7 +132,10 @@
                         <span id="live-clock-hint" class="live-clock-hint">與錄影同步按「開始」計時</span>
                         <span class="live-clock-spacer"></span>
                         <span id="live-clock-count" class="live-clock-count">已記錄 0 球</span>
-                        <button type="button" id="btn-live-clock-export" class="live-clock-btn live-clock-btn--export" disabled>⬇ 匯出時間表</button>
+                        <span style="display:inline-flex;flex-direction:column;gap:4px">
+                            <button type="button" id="btn-live-clock-export" class="live-clock-btn live-clock-btn--export" disabled>⬇ 匯出時間表</button>
+                            <button type="button" id="btn-live-clock-export-simple" class="live-clock-btn live-clock-btn--export" disabled>⬇ 匯出簡表</button>
+                        </span>
                     </div>
                     <div class="live-quarter-bar" role="group" aria-label="選擇節數">
                         <a class="live-back-timekeeper" href="timekeeper.html">← 記錄台</a>
@@ -309,7 +312,7 @@
     <script src="../js/navigation.js?v=20260409"></script>
     <script src="auth.js?v=20260410"></script>
     <script src="boxscore.js?v=20261125-eff-mvp2"></script>
-    <script src="live-boxscore.js?v=20261127-clock-timeout-quarter"></script>
+    <script src="live-boxscore.js?v=20261130-simple-csv"></script>
     <script>I18n.init();</script>
 </body>
 </html>

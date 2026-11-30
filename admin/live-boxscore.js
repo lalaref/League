@@ -22,6 +22,7 @@
   var clockStartButton = document.getElementById('btn-live-clock-start');
   var clockResetButton = document.getElementById('btn-live-clock-reset');
   var clockExportButton = document.getElementById('btn-live-clock-export');
+  var clockExportSimpleButton = document.getElementById('btn-live-clock-export-simple');
   var clockHintEl = document.getElementById('live-clock-hint');
   var clockCountEl = document.getElementById('live-clock-count');
   var gameSelect = document.getElementById('game-select');
@@ -90,6 +91,7 @@
     if (clockResetButton) clockResetButton.hidden = !(clockFirstStartMs > 0 || clockElapsedMs > 0 || clockEntries.length > 0);
     if (clockCountEl) clockCountEl.textContent = '已記錄 ' + clockEntries.length + ' 球';
     if (clockExportButton) clockExportButton.disabled = clockEntries.length === 0;
+    if (clockExportSimpleButton) clockExportSimpleButton.disabled = clockEntries.length === 0;
   }
 
   function clockTick() {
@@ -273,6 +275,54 @@
     document.body.removeChild(link);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
     setClockHint('已匯出 ' + filename);
+  }
+
+  function exportHighlightSimpleLog() {
+    if (!clockEntries.length) return;
+    var homeName = document.getElementById('qs-home-label');
+    var awayName = document.getElementById('qs-away-label');
+    homeName = homeName ? homeName.textContent.trim() || '主隊' : '主隊';
+    awayName = awayName ? awayName.textContent.trim() || '客隊' : '客隊';
+
+    var rows = [['time', 'player', 'note']];
+    clockEntries.forEach(function (entry) {
+      rows.push([fmtElapsedHMS(entry.elapsedMs), nameFirstPlayerLabel(entry.player), '']);
+    });
+
+    var csv = '\uFEFF' + rows.map(function (row) {
+      return row.map(function (cell) {
+        var s = String(cell == null ? '' : cell);
+        if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+        return s;
+      }).join(',');
+    }).join('\r\n');
+
+    var safe = function (name) { return String(name || 'team').replace(/[^\w\u4e00-\u9fff-]+/g, '-').replace(/^-+|-+$/g, ''); };
+    var filename = 'highlight-simple-' + safe(homeName) + '-vs-' + safe(awayName) + '.csv';
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    setClockHint('已匯出 ' + filename);
+  }
+
+  function fmtElapsedHMS(ms) {
+    var total = Math.max(0, Math.floor(ms / 1000));
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+  }
+
+  function nameFirstPlayerLabel(label) {
+    var text = String(label || '').trim();
+    var match = text.match(/^#?(\d+)\s+(.+)$/);
+    return match ? (match[2] + ' #' + match[1]) : text;
   }
 
   function restoreTeamFouls(savedTeamFouls) {
@@ -720,6 +770,7 @@
   if (clockStartButton) clockStartButton.addEventListener('click', startPauseClock);
   if (clockResetButton) clockResetButton.addEventListener('click', resetClock);
   if (clockExportButton) clockExportButton.addEventListener('click', exportHighlightLog);
+  if (clockExportSimpleButton) clockExportSimpleButton.addEventListener('click', exportHighlightSimpleLog);
 
   window.addEventListener('pagehide', function () {
     if (clockRunning) {
