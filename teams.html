@@ -181,6 +181,13 @@
             formEl.hidden = true;
         }
 
+        function isSeasonThree(season) {
+            if (!season) return false;
+            var format = String(season.formatVersion || season.competitionFormat || season.format || '').toLowerCase();
+            var name = String(season.name || season.id || '').toLowerCase();
+            return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
+        }
+
         function loadSeasons() {
             API.getSeasons().then(function (seasons) {
                 seasonSelect.innerHTML = '<option value="">--</option>';
@@ -190,6 +197,15 @@
                     opt.textContent = s.name;
                     seasonSelect.appendChild(opt);
                 });
+                var def = null;
+                (seasons || []).forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active' && isSeasonThree(s)) def = s; });
+                if (!def) (seasons || []).forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active') def = s; });
+                if (!def && seasons && seasons.length) def = seasons[seasons.length - 1];
+                if (def) {
+                    seasonSelect.value = def.id;
+                    createBtn.disabled = false;
+                    loadTeams();
+                }
             });
         }
 
