@@ -169,6 +169,9 @@
       }
 
       function getDefaultSeason(seasons) {
+        for (var s3 = 0; s3 < seasons.length; s3++) {
+          if (isActiveSeason(seasons[s3]) && isSeasonThree(seasons[s3])) return seasons[s3];
+        }
         for (var s1 = 0; s1 < seasons.length; s1++) {
           if (isActiveSeason(seasons[s1]) && isSeasonOne(seasons[s1])) return seasons[s1];
         }
@@ -189,6 +192,13 @@
           || /season\s*1/.test(name)
           || name.indexOf('第一') !== -1
           || String(season.minGamesForRanking || '') === '7';
+      }
+
+      function isSeasonThree(season) {
+        if (!season) return false;
+        var format = String(season.formatVersion || season.competitionFormat || season.format || '').toLowerCase();
+        var name = String(season.name || season.id || '').toLowerCase();
+        return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
       }
 
       function loadUpcoming() {

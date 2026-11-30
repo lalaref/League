@@ -258,6 +258,15 @@
                     importOpt.textContent = s.name;
                     importSourceSeason.appendChild(importOpt);
                 });
+                var def = null;
+                allSeasons.forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active' && isSeasonThree(s)) def = s; });
+                if (!def) allSeasons.forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active') def = s; });
+                if (!def && allSeasons.length) def = allSeasons[allSeasons.length - 1];
+                if (def) {
+                    seasonSelect.value = def.id;
+                    loadTeams();
+                    loadSeason3Setup();
+                }
             });
         }
 

@@ -40,14 +40,26 @@
   btnClear.addEventListener('click', clearAll);
   courtSvg.addEventListener('click', handleCourtClick);
 
+  function isSeasonThree(season) {
+    var format = String((season && (season.formatVersion || season.competitionFormat || season.format)) || '').toLowerCase();
+    var name = String((season && (season.name || season.id)) || '').toLowerCase();
+    return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
+  }
+
   function loadSeasons() {
     API.getSeasons().then(function (seasons) {
+      var list = seasons || [];
       seasonSelect.innerHTML = '<option value="">--</option>';
-      (seasons || []).forEach(function (s) {
+      list.forEach(function (s) {
         var o = document.createElement('option');
         o.value = s.id; o.textContent = s.name;
         seasonSelect.appendChild(o);
       });
+      var active = list.filter(function (s) { return String(s.status || '').toLowerCase() === 'active'; });
+      var def = null;
+      for (var i = 0; i < active.length; i++) { if (isSeasonThree(active[i])) { def = active[i]; break; } }
+      if (!def) def = active[active.length - 1] || list[list.length - 1];
+      if (def) { seasonSelect.value = def.id; loadGames(def.id); }
     }).catch(function () { showMsg(I18n.t('error.loadFailed'), 'error'); });
   }
 

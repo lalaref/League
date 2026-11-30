@@ -29,7 +29,7 @@
                     <li role="none"><a href="../team.html" class="nav-link" role="menuitem" data-i18n="nav.teams">球隊</a></li>
                     <li role="none"><a href="../player.html" class="nav-link" role="menuitem" data-i18n="nav.players">球員</a></li>
                     <li role="none"><a href="../standings.html" class="nav-link" role="menuitem" data-i18n="nav.standings">排行榜</a></li>
-                    <li role="none"><a href="../archive.html" class="nav-link" role="menuitem" data-i18n="nav.archive">歷史檔案</a></li>
+                    <li role="none"><a href="../archive.html" class="nav-link" role="menuitem" data-i18n="nav.archive">Hall of Fame 冠軍球隊</a></li>
                     <li role="none"><a href="index.html" class="nav-link active" role="menuitem" data-i18n="nav.admin">管理後台</a></li>
                 </ul>
                 <div class="nav-actions">
@@ -204,6 +204,13 @@
             formEl.hidden = true;
         }
 
+        function isSeasonThree(season) {
+            if (!season) return false;
+            var format = String(season.formatVersion || season.competitionFormat || season.format || '').toLowerCase();
+            var name = String(season.name || season.id || '').toLowerCase();
+            return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
+        }
+
         function loadSeasons() {
             API.getSeasons().then(function (seasons) {
                 seasonSelect.innerHTML = '<option value="">--</option>';
@@ -213,6 +220,15 @@
                     opt.textContent = s.name;
                     seasonSelect.appendChild(opt);
                 });
+                var def = null;
+                (seasons || []).forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active' && isSeasonThree(s)) def = s; });
+                if (!def) (seasons || []).forEach(function (s) { if (!def && String(s.status || '').toLowerCase() === 'active') def = s; });
+                if (!def && seasons && seasons.length) def = seasons[seasons.length - 1];
+                if (def) {
+                    seasonSelect.value = def.id;
+                    exportBtn.disabled = false;
+                    loadTeams();
+                }
             });
         }
 
