@@ -93,6 +93,9 @@
                         <div id="season3-draw-list" class="admin-card" style="background:var(--color-bg);margin:var(--spacing-md) 0"></div>
                     </div>
                     <div id="season3-groups-view" hidden></div>
+                    <div id="season3-reset-row" class="admin-actions" style="margin-top:12px" hidden>
+                        <button id="btn-season3-reset" class="btn btn-danger">重設分組賽（刪除未開始賽事，重新抽籤）</button>
+                    </div>
                 </div>
 
                 <!-- 球隊表單 -->
@@ -306,7 +309,7 @@
                 if (t.jerseyHome && t.jerseyAway) jerseyHtml += '<br>';
                 if (t.jerseyAway) jerseyHtml += '<span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:' + _jerseyColor(t.jerseyAway) + ';border:1px solid rgba(255,255,255,0.2);vertical-align:middle"></span> 客:' + _esc(t.jerseyAway);
                 if (!jerseyHtml) jerseyHtml = '—';
-                var divisionLabel = s3TeamLabels[t.id] || t.division || '—';
+                var divisionLabel = teamDivisionDisplay(t.division, s3TeamLabels[t.id]);
                 tr.innerHTML =
                     '<td>' + _esc(t.name) + '</td>' +
                     '<td>' + _esc(divisionLabel) + '</td>' +
@@ -489,20 +492,28 @@
         var season3GroupsView = document.getElementById('season3-groups-view');
         var season3AutodrawBtn = document.getElementById('btn-season3-autodraw');
         var season3GenerateBtn = document.getElementById('btn-season3-generate');
+        var season3ResetRow = document.getElementById('season3-reset-row');
+        var season3ResetBtn = document.getElementById('btn-season3-reset');
         var season3GroupIds = ['A', 'B', 'C'];
         var season3GroupNames = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
-        var season3AllowedSizes = [6, 7];
         function season3GroupLabel(gid) {
             return (s3GroupsData && s3GroupsData.groupNames && s3GroupsData.groupNames[gid]) || season3GroupNames[gid] || ('Group ' + gid);
+        }
+        function teamDivisionDisplay(division, groupLabel) {
+            var raw = String(groupLabel || division || '').trim().toUpperCase().replace(/^分組賽\s*/, '').replace(/^DIVISION\s*/, '').replace(/\s*DIVISION\s*$/, '');
+            return raw ? 'DIVISION ' + raw : '—';
         }
         var s3GroupsData = null;
         var s3TeamLabels = {};
         var s3DrawState = [];
         var s3GroupSize = 6;
+        var s3GroupSizes = null;
 
-        function season3SizeOf(teamCount) {
-            return teamCount % season3GroupIds.length === 0 && season3AllowedSizes.indexOf(teamCount / season3GroupIds.length) !== -1
-                ? teamCount / season3GroupIds.length : 0;
+        function season3GroupSizesOf(teamCount) {
+            if (teamCount === 18) return [6, 6, 6];
+            if (teamCount === 19) return [7, 6, 6];
+            if (teamCount === 21) return [7, 7, 7];
+            return null;
         }
 
         function getCurrentSeason() {
@@ -520,6 +531,7 @@
             season3FlagRow.hidden = true;
             season3Draw.hidden = true;
             season3GroupsView.hidden = true;
+            season3ResetRow.hidden = true;
             season3StatusEl.textContent = '';
             season3DrawCounters.innerHTML = '';
             season3DrawList.innerHTML = '';
@@ -527,6 +539,7 @@
             s3GroupsData = null;
             s3TeamLabels = {};
             s3DrawState = [];
+            s3GroupSizes = null;
         }
 
         function loadSeason3Setup() {
@@ -573,17 +586,21 @@
             if (s3GroupsData && s3GroupsData.preliminary && s3GroupsData.preliminary.length) {
                 s3GroupSize = s3GroupsData.groupSize || ((s3GroupsData.preliminary[0] || {}).teams || []).length || 6;
                 season3Draw.hidden = true;
+                season3ResetRow.hidden = false;
                 renderSeason3GroupsView(s3GroupsData, games);
                 return;
             }
+            season3ResetRow.hidden = true;
             season3GroupsView.hidden = true;
             season3GroupsView.innerHTML = '';
             var count = (teams || []).length;
-            s3GroupSize = season3SizeOf(count);
-            season3StatusEl.textContent = '現有球隊 ' + count + ' 支；' + (s3GroupSize
-                ? '可進行分組抽籤（' + season3GroupIds.length + ' 組 × 每組 ' + s3GroupSize + ' 隊）'
-                : '分組抽籤需要 18 支（3 組 × 6）或 21 支（3 組 × 7）現役球隊');
-            if (s3GroupSize) {
+            s3GroupSizes = season3GroupSizesOf(count);
+            season3StatusEl.textContent = '現有球隊 ' + count + ' 支；' + (s3GroupSizes
+                ? '可進行分組抽籤（' + (s3GroupSizes[0] === s3GroupSizes[1]
+                    ? season3GroupIds.length + ' 組 × 每組 ' + s3GroupSizes[0] + ' 隊'
+                    : 'Clutch 7 隊、Fastbreak／Crossover 各 6 隊') + '）'
+                : '分組抽籤需要 18 支（3 組 × 6）、19 支（Clutch 7 ＋ 其餘各 6）或 21 支（3 組 × 7）現役球隊');
+            if (s3GroupSizes) {
                 season3Draw.hidden = false;
                 setupSeason3Draw(teams);
             } else {
@@ -629,10 +646,13 @@
                 var j = Math.floor(Math.random() * (i + 1));
                 var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
             }
+            var sizes = s3GroupSizes || [s3GroupSize, s3GroupSize, s3GroupSize];
+            var offsets = [0, sizes[0], sizes[0] + sizes[1]];
             var byId = {};
             s3DrawState.forEach(function (row) { byId[row.id] = row; });
             pool.forEach(function (teamId, index) {
-                byId[teamId].group = season3GroupIds[Math.floor(index / s3GroupSize)];
+                var groupIndex = index < offsets[1] ? 0 : (index < offsets[2] ? 1 : 2);
+                byId[teamId].group = season3GroupIds[groupIndex];
             });
             var selects = season3DrawList.querySelectorAll('select');
             s3DrawState.forEach(function (row, index) {
@@ -645,10 +665,11 @@
             var counts = {};
             season3GroupIds.forEach(function (gid) { counts[gid] = 0; });
             s3DrawState.forEach(function (row) { if (row.group) counts[row.group]++; });
-            season3DrawCounters.innerHTML = season3GroupIds.map(function (gid) {
-                return '<span style="font-size:0.82rem;font-weight:700;color:' + (counts[gid] === s3GroupSize ? '#38a169' : 'inherit') + '">' + season3GroupLabel(gid) + ' ' + counts[gid] + '/' + s3GroupSize + '</span>';
+            var sizes = s3GroupSizes || [s3GroupSize, s3GroupSize, s3GroupSize];
+            season3DrawCounters.innerHTML = season3GroupIds.map(function (gid, index) {
+                return '<span style="font-size:0.82rem;font-weight:700;color:' + (counts[gid] === sizes[index] ? '#38a169' : 'inherit') + '">' + season3GroupLabel(gid) + ' ' + counts[gid] + '/' + sizes[index] + '</span>';
             }).join('');
-            var ready = s3DrawState.every(function (row) { return row.group; }) && season3GroupIds.every(function (gid) { return counts[gid] === s3GroupSize; });
+            var ready = s3DrawState.every(function (row) { return row.group; }) && season3GroupIds.every(function (gid, index) { return counts[gid] === sizes[index]; });
             season3GenerateBtn.disabled = !ready;
         }
 
@@ -667,10 +688,15 @@
             }
             html += '<div style="margin-bottom:18px">' + phaseBlock('分組賽抽籤', s3GroupsData.preliminary, s3GroupsData.gamesStatus && s3GroupsData.gamesStatus.preliminary) + '</div>';
             var crossStatus = s3GroupsData.gamesStatus && s3GroupsData.gamesStatus.regular;
+            var isMixedLayout = s3GroupsData.groupSizes && s3GroupsData.groupSizes.join(',') === '7,6,6';
             if (s3GroupSize === 6) {
                 html += '<div class="text-muted" style="font-size:0.85rem;margin-bottom:8px">跨組對壘：' +
                     (crossStatus && crossStatus.total ? crossStatus.completed + '/' + crossStatus.total + ' 場已完成' : '未生成') +
                     '（Clutch 第 1–3 名對 Fastbreak 同名次；Crossover 第 4–6 名對 Clutch 第 4–6 名；Fastbreak 第 4–6 名對 Crossover 第 1–3 名）</div>';
+            } else if (isMixedLayout) {
+                html += '<div class="text-muted" style="font-size:0.85rem;margin-bottom:8px">跨組對壘：' +
+                    (crossStatus && crossStatus.total ? crossStatus.completed + '/' + crossStatus.total + ' 場已完成' : '未生成') +
+                    '（Fastbreak 第 1–6 名對 Crossover 同名次）</div>';
             } else if (crossStatus && crossStatus.total) {
                 html += '<div class="text-muted" style="font-size:0.85rem;margin-bottom:8px">跨組對壘：' + crossStatus.completed + '/' + crossStatus.total + ' 場已完成</div>';
             }
@@ -710,12 +736,15 @@
                 assignments[row.group].push(row.id);
                 summary[row.group].push(row.name);
             }
-            var complete = season3GroupIds.every(function (gid) { return assignments[gid].length === s3GroupSize; });
-            if (!complete) { showMsg('分組不完整：每組須剛好 ' + s3GroupSize + ' 隊', 'error'); return; }
-            var groupGames = season3GroupIds.length * s3GroupSize * (s3GroupSize - 1) / 2;
+            var complete = season3GroupIds.every(function (gid, index) { return assignments[gid].length === (s3GroupSizes ? s3GroupSizes[index] : s3GroupSize); });
+            if (!complete) { showMsg('分組不完整：Clutch／Fastbreak／Crossover 須分別為 ' + (s3GroupSizes || [s3GroupSize, s3GroupSize, s3GroupSize]).join('／') + ' 隊', 'error'); return; }
+            var sizes = s3GroupSizes || [s3GroupSize, s3GroupSize, s3GroupSize];
+            var groupGames = sizes.reduce(function (sum, size) { return sum + size * (size - 1) / 2; }, 0);
+            var sixGroups = sizes.filter(function (size) { return size === 6; }).length;
+            var crossNote = sixGroups === 3 ? '（其後另需生成 9 場跨組對壘）' : (sixGroups === 2 ? '（其後另需生成 6 場跨組對壘）' : '');
             var message = '確認分組抽籤？\n' + season3GroupIds.map(function (gid) {
                 return season3GroupLabel(gid) + '：' + summary[gid].join('、');
-            }).join('\n') + '\n\n確認後生成 ' + groupGames + ' 場組內單循環預賽' + (s3GroupSize === 6 ? '（其後另需生成 9 場跨組對壘）' : '') + '，此操作不可重複。';
+            }).join('\n') + '\n\n確認後生成 ' + groupGames + ' 場組內單循環預賽' + crossNote + '，此操作不可重複。';
             if (!window.confirm(message)) return;
             season3GenerateBtn.disabled = true;
             API.post('generateSeason3Preliminary', { seasonId: seasonSelect.value, groupAssignments: assignments }).then(function (result) {
@@ -724,6 +753,21 @@
             }).catch(function (err) {
                 showMsg((err && err.message) || I18n.t('error.submitFailed'), 'error');
                 updateSeason3DrawCounters();
+            });
+        });
+
+        season3ResetBtn.addEventListener('click', function () {
+            if (!seasonSelect.value) return;
+            var message = '確定重設 Season 3 分組賽？\n\n將刪除本季所有未開始的分組賽事（組內預賽 ＋ 跨組對壘）及分組紀錄，之後可重新抽籤。\n\n如已有任何分組賽開始或錄入比分，重設會被阻止。';
+            if (!window.confirm(message)) return;
+            season3ResetBtn.disabled = true;
+            API.post('resetSeason3GroupStage', { seasonId: seasonSelect.value }).then(function (result) {
+                showMsg((result && result.message) || 'Season 3 分組賽已重設', 'success');
+                loadTeams();
+                loadSeason3Setup();
+            }).catch(function (err) {
+                showMsg('重設失敗：' + ((err && err.message) || I18n.t('error.submitFailed')), 'error');
+                season3ResetBtn.disabled = false;
             });
         });
 
