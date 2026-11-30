@@ -338,7 +338,7 @@
       divisionGrid = document.createElement('div');
       divisionGrid.id = 'standings-division-grid';
       divisionGrid.setAttribute('aria-live', 'polite');
-      divisionGrid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;align-items:start';
+      divisionGrid.style.cssText = 'display:grid;grid-template-columns:1fr;gap:24px;align-items:stretch;width:100%';
       flatWrapper.parentElement.insertBefore(divisionGrid, flatWrapper);
     }
     flatWrapper.hidden = true;
