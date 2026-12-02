@@ -92,7 +92,7 @@
   rrPublishBtn.addEventListener('click', handlePublishAll);
   season3PreliminaryBtn.addEventListener('click', function () { runSeason3Action('generateSeason3Preliminary', '確定按現有球隊排序生成 Season 3 組內單循環預賽（18 隊＝45 場，21 隊＝63 場）？此操作不可重複。'); });
   season3RegularBtn.addEventListener('click', function () { runSeason3Action('generateSeason3RegularSeason', '確定所有組內預賽已完成，並按各組名次生成 9 場跨組對壘（每隊 1 場）？每組 7 隊時會自動跳過。'); });
-  season3CupsBtn.addEventListener('click', function () { runSeason3Action('generateSeason3Playoffs', '生成 Season 3 盃賽下一輪：首次建立外圍賽（9 隊盃賽）；完成外圍賽後建立八強；其後依次建立準決賽及決賽。確定繼續？'); });
+  season3CupsBtn.addEventListener('click', function () { runSeason3Action('generateSeason3Playoffs', '生成 Season 3 盃賽下一輪：首次建立外圍賽（9 隊盃賽）；完成外圍賽後建立八強；其後依次建立準決賽及決賽（MJ23 Cup 另加季軍賽）。確定繼續？'); });
   season3GoldBeltBtn.addEventListener('click', function () { runSeason3Action('generateSeason3GoldBelt', '確認生成 Season 3 MJ23 Cup 冠軍對達摩的金腰帶爭奪戰？'); });
 
   // ============================================================
@@ -336,7 +336,7 @@
   }
 
   var SEASON3_CUP_NAMES = { mj23: 'MJ23 Cup', lbj23: 'LBJ23 Cup' };
-  var SEASON3_CUP_ROUND_NAMES = { 1: '外圍賽', 2: '八強賽', 3: '準決賽', 4: '決賽' };
+  var SEASON3_CUP_ROUND_NAMES = { 1: '外圍賽', 2: '八強賽', 3: '準決賽', 4: '決賽', 5: '季軍賽' };
 
   function formatGameType(game) {
     if (String(game.type || '').toLowerCase() !== 'playoff') {
