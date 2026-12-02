@@ -200,6 +200,7 @@
     (function () {
         var editingId = null;
         var editingOriginalDivision = '';
+        var editingTeamDrawn = false;
         var seasonSelect = document.getElementById('season-select');
         var msgEl = document.getElementById('team-message');
         var formEl = document.getElementById('team-form');
@@ -374,6 +375,7 @@
                     if (!t) return;
                     editingId = id;
                     editingOriginalDivision = teamDivisionDisplay(t.division, s3TeamLabels[t.id]);
+                    editingTeamDrawn = !!s3TeamLabels[t.id];
                     formTitle.textContent = I18n.t('admin.edit');
                     document.getElementById('team-name').value = t.name || '';
                     document.getElementById('team-division').value = t.division || '';
@@ -806,6 +808,7 @@
             if (editingId) data.teamId = editingId;
             var divisionChanged = normalizeDivision(divisionValue) !== normalizeDivision(editingOriginalDivision);
             var syncGroup = !!isSeasonThree(getCurrentSeason()) && !!divisionValue && divisionChanged;
+            if (syncGroup && editingTeamDrawn && !window.confirm('此隊已抽籤並有分組賽程。更改分組後，此隊的分組賽事會計入新分組。確定更改？')) return;
             if (syncGroup) delete data.division;
 
             API.post(action, data).then(function (result) {
