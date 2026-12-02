@@ -232,6 +232,8 @@
 
         function resetForm() {
             editingId = null;
+            editingOriginalDivision = '';
+            editingTeamDrawn = false;
             formTitle.textContent = I18n.t('admin.createTeam');
             document.getElementById('team-name').value = '';
             document.getElementById('team-division').value = '';
@@ -266,6 +268,8 @@
                 if (!def && allSeasons.length) def = allSeasons[allSeasons.length - 1];
                 if (def) {
                     seasonSelect.value = def.id;
+                    createBtn.disabled = false;
+                    importBtn.disabled = false;
                     loadTeams();
                     loadSeason3Setup();
                 }
