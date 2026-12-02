@@ -199,6 +199,7 @@
 
     (function () {
         var editingId = null;
+        var editingOriginalDivision = '';
         var seasonSelect = document.getElementById('season-select');
         var msgEl = document.getElementById('team-message');
         var formEl = document.getElementById('team-form');
@@ -372,6 +373,7 @@
                     var t = teams.find(function (x) { return x.id === id; });
                     if (!t) return;
                     editingId = id;
+                    editingOriginalDivision = teamDivisionDisplay(t.division, s3TeamLabels[t.id]);
                     formTitle.textContent = I18n.t('admin.edit');
                     document.getElementById('team-name').value = t.name || '';
                     document.getElementById('team-division').value = t.division || '';
@@ -511,6 +513,9 @@
         function teamDivisionDisplay(division, groupLabel) {
             var raw = String(groupLabel || division || '').trim().toUpperCase().replace(/^分組賽\s*/, '').replace(/^DIVISION\s*/, '').replace(/\s*DIVISION\s*$/, '');
             return raw ? 'DIVISION ' + raw : '—';
+        }
+        function normalizeDivision(value) {
+            return String(value || '').trim().toUpperCase().replace(/^分組賽\s*/, '').replace(/^DIVISION\s*/, '').replace(/\s*DIVISION\s*$/, '').trim();
         }
         var s3GroupsData = null;
         var s3TeamLabels = {};
@@ -782,10 +787,11 @@
 
         document.getElementById('btn-save-team').addEventListener('click', function () {
             teamLogoImport.ready().then(function () {
+            var divisionValue = document.getElementById('team-division').value.trim().toUpperCase();
             var data = {
                 seasonId: seasonSelect.value,
                 name: document.getElementById('team-name').value.trim(),
-                division: document.getElementById('team-division').value.trim().toUpperCase(),
+                division: divisionValue,
                 logo: teamLogoImport.getValue(),
                 captain: document.getElementById('team-captain').value.trim(),
                 captainWhatsApp: document.getElementById('team-whatsapp').value.trim(),
@@ -798,12 +804,30 @@
 
             var action = editingId ? 'updateTeam' : 'createTeam';
             if (editingId) data.teamId = editingId;
+            var divisionChanged = normalizeDivision(divisionValue) !== normalizeDivision(editingOriginalDivision);
+            var syncGroup = !!isSeasonThree(getCurrentSeason()) && !!divisionValue && divisionChanged;
+            if (syncGroup) delete data.division;
 
-            API.post(action, data).then(function () {
-                showMsg(editingId ? I18n.t('admin.updateSuccess') : I18n.t('admin.submitSuccess'), 'success');
-                resetForm();
-                loadTeams();
-                loadSeason3Setup();
+            API.post(action, data).then(function (result) {
+                var teamId = editingId || (result && result.teamId);
+                var finish = function (msg) {
+                    showMsg(msg, 'success');
+                    resetForm();
+                    loadTeams();
+                    loadSeason3Setup();
+                };
+                if (!syncGroup || !teamId) {
+                    finish(editingId ? I18n.t('admin.updateSuccess') : I18n.t('admin.submitSuccess'));
+                    return;
+                }
+                API.post('setSeason3TeamGroup', { seasonId: data.seasonId, teamId: teamId, division: divisionValue }).then(function (groupResult) {
+                    finish((groupResult && groupResult.message) || '分組已更新');
+                }).catch(function (err) {
+                    showMsg('球隊已儲存，但分組未能更新：' + ((err && err.message) || I18n.t('error.submitFailed')), 'error');
+                    resetForm();
+                    loadTeams();
+                    loadSeason3Setup();
+                });
             }).catch(function () { showMsg(I18n.t('error.submitFailed'), 'error'); });
             });
         });
