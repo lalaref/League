@@ -3434,27 +3434,34 @@ img {
     overflow-x: clip;
 }
 
-.archive-page .hero-section {
-    padding: 14px 0;
+.archive-page .section.hero-section {
+    padding: 10px 0;
+    min-height: 0;
+    border-bottom-width: 2px;
+}
+
+.archive-page .hero-section .container {
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
 .archive-page .hero-title {
-    margin-bottom: 0;
-    font-size: clamp(1.35rem, 2.4vw, 1.85rem);
-    line-height: 1.25;
+    margin: 0;
+    font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+    line-height: 1.2;
 }
 
 .archive-page #archive-season-list {
-    padding-top: var(--spacing-lg);
+    padding-top: var(--spacing-md);
 }
 
 @media (max-width: 767px) {
-    .archive-page .hero-section {
-        padding: 12px 0;
+    .archive-page .section.hero-section {
+        padding: 8px 0;
     }
 
     .archive-page .hero-title {
-        font-size: 1.35rem;
+        font-size: 1.15rem;
     }
 
     .archive-page .hof-queue-head {
