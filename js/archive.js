@@ -624,6 +624,22 @@
       '</div>';
   }
 
+  // Pick the championship game from a round, skipping 3rd-place (季軍賽) games
+  function pickChampionshipGame(games) {
+    if (!games || !games.length) return null;
+    var i, label;
+    for (i = 0; i < games.length; i++) {
+      label = String(games[i].label || '').toLowerCase();
+      if ((label.indexOf('冠軍') !== -1 || label.indexOf('champ') !== -1 || label.indexOf('final') !== -1) &&
+          label.indexOf('季軍') === -1 && label.indexOf('3rd') === -1 && label.indexOf('third') === -1) return games[i];
+    }
+    for (i = 0; i < games.length; i++) {
+      label = String(games[i].label || '').toLowerCase();
+      if (label.indexOf('季軍') === -1 && label.indexOf('3rd') === -1 && label.indexOf('third') === -1) return games[i];
+    }
+    return games[0];
+  }
+
   function findFinalGame(playoffs) {
     if (!playoffs) return null;
     if (playoffs.brackets && playoffs.brackets.length) {
@@ -633,13 +649,13 @@
       })[0] || playoffs.brackets[0];
       var rounds = championBracket.rounds || [];
       for (var i = rounds.length - 1; i >= 0; i--) {
-        if (rounds[i].games && rounds[i].games.length) return rounds[i].games[0];
+        if (rounds[i].games && rounds[i].games.length) return pickChampionshipGame(rounds[i].games);
       }
     }
     if (playoffs.rounds && playoffs.rounds.length) {
       for (var j = playoffs.rounds.length - 1; j >= 0; j--) {
         var games = playoffs.rounds[j].games || playoffs.rounds[j];
-        if (Array.isArray(games) && games.length) return games[0];
+        if (Array.isArray(games) && games.length) return pickChampionshipGame(games);
       }
     }
     return null;
