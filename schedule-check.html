@@ -1214,7 +1214,7 @@ function allRemainingMatchups(context, arrangedByTeam) {
       for (var j = i + 1; j < ids.length; j++) {
         var a = ids[i], b = ids[j];
         if ((arrangedByTeam[a] || []).indexOf(b) !== -1) continue;
-        out.push({ gameId: null, homeId: a, awayId: b, group: division });
+        out.push({ gameId: null, homeId: a, awayId: b, group: division, isNew: true });
       }
     }
   });
@@ -1307,18 +1307,32 @@ function suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam) {
   });
 
   var dates = candidateDates(range.start, range.end, Object.keys(existing));
-  var pool = [], poolKind = 'fixture';
+  var pool = [], poolByKey = {}, staleCrossCount = 0;
   phaseGames.forEach(function(game) {
     if (game.date || !game.homeTeamId || !game.awayTeamId) return;
-    pool.push({
+    if (groupInfo.kind === 'group') {
+      var hg = groupInfo.teamGroup[game.homeTeamId] || '';
+      var ag = groupInfo.teamGroup[game.awayTeamId] || '';
+      if (hg && ag && hg !== ag) { staleCrossCount++; return; }
+    }
+    var key = matchupKey(game.homeTeamId, game.awayTeamId);
+    if (poolByKey[key]) return;
+    var item = {
       gameId: game.id, homeId: game.homeTeamId, awayId: game.awayTeamId,
-      group: groupLabelOf(game) || groupInfo.teamGroup[game.homeTeamId] || ''
-    });
+      group: (groupInfo.kind === 'group' && groupInfo.teamGroup[game.homeTeamId]) || groupLabelOf(game) || groupInfo.teamGroup[game.homeTeamId] || '',
+      isNew: false
+    };
+    pool.push(item);
+    poolByKey[key] = item;
   });
-  if (!pool.length && groupInfo.kind !== 'none') { pool = allRemainingMatchups(context, arrangedByTeam); poolKind = 'new'; }
-
-  var poolByKey = {};
-  pool.forEach(function(item) { poolByKey[matchupKey(item.homeId, item.awayId)] = item; });
+  if (groupInfo.kind !== 'none') {
+    allRemainingMatchups(context, arrangedByTeam).forEach(function(item) {
+      var key = matchupKey(item.homeId, item.awayId);
+      if (poolByKey[key]) return;
+      pool.push(item);
+      poolByKey[key] = item;
+    });
+  }
   state.poolKeys = poolByKey;
 
   // 每隊每週只安排一場：已有日期的比賽及已勾選的建議都佔用該隊整週
@@ -1375,7 +1389,7 @@ function suggestMatchups(context, phaseGames, groupInfo, arrangedByTeam) {
     if (!any) unplaced.push({ item: item, reason: '兩隊在日期範圍內沒有共同可出賽日' });
   });
 
-  return { range: range, capacity: capacity, dates: dates, existing: existing, candidates: candidates, unplaced: unplaced, pool: pool, poolKind: poolKind, unavailable: unavailable };
+  return { range: range, capacity: capacity, dates: dates, existing: existing, candidates: candidates, unplaced: unplaced, pool: pool, staleCrossCount: staleCrossCount, unavailable: unavailable };
 }
 
 function renderSuggestions(context, phaseGames, groupInfo, arrangedByTeam) {
@@ -1435,7 +1449,7 @@ function renderSuggestions(context, phaseGames, groupInfo, arrangedByTeam) {
         + (entry.item.group ? '<span class="group-tag">' + esc(entry.item.group) + '</span>' : '')
         + '<span class="nyp-opp">' + esc(context.teamMap[entry.item.homeId] || entry.item.homeId) + '</span><span class="vs">vs</span>'
         + '<span class="nyp-opp">' + esc(context.teamMap[entry.item.awayId] || entry.item.awayId) + '</span>'
-        + (plan.poolKind === 'new' ? '<span class="new-flag">需新增</span>' : '')
+        + (entry.item.isNew ? '<span class="new-flag">需新增</span>' : '')
         + '</label>';
     });
 
@@ -1456,7 +1470,25 @@ function renderSuggestions(context, phaseGames, groupInfo, arrangedByTeam) {
     });
   });
 
+  var coveredTeams = {};
+  plan.dates.forEach(function(ymd) {
+    (plan.candidates[ymd] || []).forEach(function(entry) {
+      coveredTeams[entry.item.homeId] = true;
+      coveredTeams[entry.item.awayId] = true;
+    });
+    (plan.existing[ymd] || []).forEach(function(g) {
+      if (g.homeTeamId) coveredTeams[g.homeTeamId] = true;
+      if (g.awayTeamId) coveredTeams[g.awayTeamId] = true;
+    });
+  });
+  var missingTeams = teamIds.filter(function(id) { return !coveredTeams[id]; });
+
   addChip(suggestSummary, plan.pool.length + ' 場需要編排', plan.pool.length ? 'warn' : 'ok');
+  addChip(suggestSummary, '涵蓋 ' + (teamIds.length - missingTeams.length) + '/' + teamIds.length + ' 隊', missingTeams.length ? 'warn' : 'ok');
+  if (missingTeams.length) {
+    addChip(suggestSummary, '未出現在建議中：' + missingTeams.map(function(id) { return context.teamMap[id] || id; }).join('、'), 'warn');
+  }
+  if (plan.staleCrossCount) addChip(suggestSummary, '已略過 ' + plan.staleCrossCount + ' 場舊跨組賽程', 'warn');
   addChip(suggestSummary, '已勾選 ' + Object.keys(proposalsByDate).reduce(function(sum, d) { return sum + proposalsByDate[d].length; }, 0) + ' 場', 'ok');
   if (plan.unplaced.length) addChip(suggestSummary, '未能編排 ' + plan.unplaced.length + ' 場', 'warn');
   addChip(suggestSummary, '每日上限 ' + plan.capacity + ' 場', 'ok');
