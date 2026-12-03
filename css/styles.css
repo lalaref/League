@@ -3344,9 +3344,15 @@ img {
 
 .archive-page .hof-flag-top {
     width: 100%;
+    margin-bottom: var(--spacing-lg);
     font-size: 1.05rem;
     letter-spacing: 0.12em;
     line-height: 1.3;
+}
+
+.archive-page .hof-team-name {
+    min-height: 1.3em;
+    margin-bottom: var(--spacing-sm);
 }
 
 .archive-page .hof-season-name {
@@ -3385,6 +3391,7 @@ img {
 
 .archive-page .hof-card--fcrb .hof-team-photo {
     width: min(210px, 78%);
+    margin-bottom: var(--spacing-md);
     padding: 6px;
     border-color: #ffffff;
     background: #ffffff;
