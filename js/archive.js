@@ -128,7 +128,9 @@
     allOption.setAttribute('data-i18n', 'common.all');
     seasonSelect.appendChild(allOption);
 
-    completedSeasons.forEach(function (season) {
+    flagSeasons.filter(function (season) {
+      return isSeasonTwoSeason(season) || String(season.status || '').toLowerCase() === 'completed';
+    }).forEach(function (season) {
       var opt = document.createElement('option');
       opt.value = season.id;
       opt.textContent = season.name;
@@ -174,11 +176,15 @@
       if (aPending !== bPending) return aPending - bPending;
       return compareSeasonsByYearDesc(a, b);
     });
+    seasons = seasons.filter(function (season) {
+      return isSeasonTwoSeason(season) || String(season.status || '').toLowerCase() === 'completed';
+    });
     seasons.forEach(function (season, index) {
       var archive = archiveCache[season.id] || null;
       var teams = teamCache[season.id] || [];
       var isSeasonOne = isSeasonOneSeason(season);
-      var isPending = String(season.status || '').toLowerCase() !== 'completed';
+      var isSeasonTwo = isSeasonTwoSeason(season);
+      var isPending = !isSeasonTwo && String(season.status || '').toLowerCase() !== 'completed';
       var championName = isPending ? '' : getChampionName(archive, season);
       var championTeam = findChampionTeam(championName, teams);
       var championLogo = getChampionLogo(championTeam);
@@ -187,6 +193,7 @@
       var card = document.createElement('article');
       card.className = 'archive-season-card hof-card';
       if (seasonSelect && seasonSelect.value === season.id) card.classList.add('hof-card--active');
+      if (isSeasonTwo) card.classList.add('hof-card--fcrb');
       if (isPending) card.classList.add('hof-card--pending');
       else if (!championName) card.classList.add('hof-card--loading');
       if (!isPending) {
@@ -224,8 +231,9 @@
       var logoBox = document.createElement('div');
       logoBox.className = 'hof-team-photo';
       var img = document.createElement('img');
-      img.src = isPending ? 'images/logo.png' : (isSeasonOne ? 'images/damo.jpeg' : championLogo);
+      img.src = isPending ? 'images/logo.png' : (isSeasonOne ? 'images/damo.jpeg' : (isSeasonTwo ? 'images/fcrb-logo.jpg' : championLogo));
       img.alt = championName ? championName : 'ALL-IN Basketball League';
+      if (isSeasonTwo) img.className = 'hof-logo--fcrb';
       img.loading = index < 2 ? 'eager' : 'lazy';
       img.onerror = function () { img.src = 'images/logo.png'; };
       logoBox.appendChild(img);
@@ -251,12 +259,11 @@
       var dateText = '';
       if (season.startDate) dateText += season.startDate;
       if (season.endDate) dateText += ' - ' + season.endDate;
-      dateEl.textContent = dateText;
+      dateEl.textContent = year;
 
       flag.appendChild(flagTop);
       flag.appendChild(watermark);
       flag.appendChild(logoBox);
-      flag.appendChild(yearEl);
       flag.appendChild(championLabel);
       flag.appendChild(championEl);
       flag.appendChild(seasonEl);
@@ -266,7 +273,7 @@
       card.appendChild(queue);
       card.appendChild(flagWrap);
 
-      var seasonPhoto = getFirstPhoto(archive && archive.photos);
+      var seasonPhoto = '';
       if (seasonPhoto) {
         var badge = document.createElement('div');
         badge.className = 'hof-team-badge hof-team-badge--photo';
@@ -279,17 +286,19 @@
         flagWrap.appendChild(badge);
       }
 
-      if (isSeasonOne) {
+      var videoId = isSeasonOne ? 'nJU8GHVmofk' : (isSeasonTwo ? '_7fTTreW_8w' : '');
+      if (videoId) {
+        var seasonLabel = isSeasonOne ? 'Season 1' : 'Season 2';
         var video = document.createElement('div');
         video.className = 'hof-video';
 
         var videoPreview = document.createElement('a');
         videoPreview.className = 'hof-video-preview';
-        videoPreview.href = 'https://youtu.be/nJU8GHVmofk';
+        videoPreview.href = 'https://youtu.be/' + videoId;
         videoPreview.target = '_blank';
         videoPreview.rel = 'noopener';
-        videoPreview.setAttribute('aria-label', '在 YouTube 觀看 Season 1 冠軍影片');
-        videoPreview.innerHTML = '<img src="https://i.ytimg.com/vi/nJU8GHVmofk/hqdefault.jpg" alt="Season 1 冠軍影片預覽"><span class="hof-video-play" aria-hidden="true"></span><span class="hof-video-caption">觀看冠軍影片</span>';
+        videoPreview.setAttribute('aria-label', '在 YouTube 觀看 ' + seasonLabel + ' 冠軍影片');
+        videoPreview.innerHTML = '<img src="https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg" alt="' + seasonLabel + ' 冠軍影片預覽"><span class="hof-video-play" aria-hidden="true"></span><span class="hof-video-caption">觀看冠軍影片</span>';
         videoPreview.addEventListener('click', function (event) { event.stopPropagation(); });
         videoPreview.addEventListener('keydown', function (event) { event.stopPropagation(); });
 
@@ -321,7 +330,7 @@
 
   function loadHallOfFameCardData(season) {
     if (!season || pendingHallLoads[season.id]) return;
-    if (String(season.status || '').toLowerCase() !== 'completed') return;
+    if (!isSeasonTwoSeason(season) && String(season.status || '').toLowerCase() !== 'completed') return;
     var needsArchive = !archiveCache[season.id];
     var needsTeams = !teamCache[season.id];
     if (!needsArchive && !needsTeams) return;
@@ -379,7 +388,16 @@
     return /season\s*1\b/i.test(name) || /第一[屆季]/.test(name) || getSeasonShortName(season) === 'SEASON 1';
   }
 
+  function isSeasonTwoSeason(season) {
+    if (!season) return false;
+    var name = String(season.name || '');
+    return /season\s*2\b/i.test(name) || /第二[屆季]/.test(name) || getSeasonShortName(season) === 'SEASON 2';
+  }
+
   function getChampionName(archive, season) {
+    if (isSeasonTwoSeason(season) || (archive && (/season\s*2\b/i.test(archive.seasonName || '') || /第二[屆季]/.test(archive.seasonName || '')))) {
+      return 'FCRB';
+    }
     if (isSeasonOneSeason(season) || (archive && (/season\s*1\b/i.test(archive.seasonName || '') || /第一[屆季]/.test(archive.seasonName || '')))) {
       return '達摩';
     }
@@ -490,8 +508,8 @@
   }
 
   function findSeasonById(seasonId) {
-    for (var i = 0; i < completedSeasons.length; i++) {
-      if (completedSeasons[i].id === seasonId) return completedSeasons[i];
+    for (var i = 0; i < flagSeasons.length; i++) {
+      if (flagSeasons[i].id === seasonId) return flagSeasons[i];
     }
     return null;
   }
@@ -507,7 +525,7 @@
     var season = findSeasonById(seasonId);
 
     awardKeys.forEach(function (key) {
-      var value = key === 'champion' && isSeasonOneSeason(season) ? '達摩' : awards[key];
+      var value = key === 'champion' && isSeasonOneSeason(season) ? '達摩' : (key === 'champion' && isSeasonTwoSeason(season) ? 'FCRB' : awards[key]);
       if (!value) return;
 
       var card = document.createElement('div');
