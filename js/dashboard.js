@@ -898,19 +898,58 @@
         ? SeasonRules.buildContext(seasonData.teams, regularGames, seasonData.season)
         : null;
       var body;
-      if (context && context.rules.isDivisionRoundRobin && context.divisions.Clutch && context.divisions.Fastbreak) {
-        body = renderVerticalDivisions(standings, context);
+      if (isSeasonThree(seasonData.season) || (context && context.rules.isSeasonThree)) {
+        body = renderSeasonThreeDivisions(standings, regularGames, context);
+      } else if (context && context.rules.isDivisionRoundRobin && context.divisions.Clutch && context.divisions.Fastbreak) {
+        body = renderVerticalDivisions(standings, context, ['Clutch', 'Fastbreak']);
       } else {
         body = standingsTableMarkup(standings.slice(0, 8), label + ' 球隊排名');
       }
       return '<section class="home-season-block">' + heading + body + '</section>';
     }
 
-    function renderVerticalDivisions(standings, context) {
+    function renderSeasonThreeDivisions(standings, games, context) {
+      var groupMap = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
+      var gameDivisionByTeam = {};
+      (games || []).forEach(function (g) {
+        if (String(g.phase || '').trim().toLowerCase() !== 'preliminary') return;
+        var divName = groupMap[String(g.groupId || '').trim().toUpperCase()];
+        if (!divName) return;
+        if (g.homeTeamId) gameDivisionByTeam[String(g.homeTeamId)] = divName;
+        if (g.awayTeamId) gameDivisionByTeam[String(g.awayTeamId)] = divName;
+      });
+
+      var divisions = { Clutch: [], Fastbreak: [], Crossover: [] };
+      var unassigned = [];
+      standings.forEach(function (team) {
+        var id = String(team.id);
+        var div = (context && context.teamDivisions && context.teamDivisions[id]) || team.division || '';
+        if (div !== 'Clutch' && div !== 'Fastbreak' && div !== 'Crossover') {
+          div = gameDivisionByTeam[id] || '';
+        }
+        if (divisions[div]) divisions[div].push(id);
+        else unassigned.push(id);
+      });
+
+      var divisionOrder = ['Clutch', 'Fastbreak', 'Crossover'];
+      if (unassigned.length) {
+        divisions.Unassigned = unassigned;
+        divisionOrder.push('Unassigned');
+      }
+      return renderVerticalDivisions(standings, { divisions: divisions }, divisionOrder);
+    }
+
+    function renderVerticalDivisions(standings, context, divisionNames) {
       var byId = {};
       standings.forEach(function (team) { byId[String(team.id)] = team; });
+      var styles = {
+        Clutch: { accent: '#dc2626', bg: 'linear-gradient(135deg,#dc2626,#ef4444)' },
+        Fastbreak: { accent: '#f59e0b', bg: 'linear-gradient(135deg,#f59e0b,#f97316)' },
+        Crossover: { accent: '#2563eb', bg: 'linear-gradient(135deg,#2563eb,#3b82f6)' },
+        Unassigned: { accent: '#4b5563', bg: 'linear-gradient(135deg,#374151,#4b5563)' }
+      };
       return '<div style="display:grid;grid-template-columns:1fr;gap:20px">'
-        + ['Clutch', 'Fastbreak'].map(function (division) {
+        + (divisionNames || ['Clutch', 'Fastbreak']).map(function (division) {
           var rows = (context.divisions[division] || []).map(function (id) {
             return byId[String(id)];
           }).filter(Boolean);
@@ -920,15 +959,13 @@
             if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
             return (a.teamName || '').localeCompare(b.teamName || '');
           });
-          var accent = division === 'Clutch' ? '#dc2626' : '#f59e0b';
-          var headerBackground = division === 'Clutch'
-            ? 'linear-gradient(135deg,#dc2626,#ef4444)'
-            : 'linear-gradient(135deg,#f59e0b,#f97316)';
-          return '<div style="overflow:hidden;background:#fff;border:1px solid #e5e7eb;border-top:4px solid ' + accent + ';border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.08)">'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:' + headerBackground + ';color:#fff">'
-            + '<h4 style="margin:0;font-family:\'Raleway\',sans-serif;font-size:13px;font-weight:900;letter-spacing:.1em;text-shadow:0 1px 2px rgba(0,0,0,.2)">DIVISION ' + escapeHtml(division.toUpperCase()) + '</h4>'
+          var theme = styles[division] || styles.Unassigned;
+          var titleText = division === 'Unassigned' ? 'UNASSIGNED' : 'DIVISION ' + division.toUpperCase();
+          return '<div style="overflow:hidden;background:#fff;border:1px solid #e5e7eb;border-top:4px solid ' + theme.accent + ';border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.08)">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:' + theme.bg + ';color:#fff">'
+            + '<h4 style="margin:0;font-family:\'Raleway\',sans-serif;font-size:13px;font-weight:900;letter-spacing:.1em;text-shadow:0 1px 2px rgba(0,0,0,.2)">' + escapeHtml(titleText) + '</h4>'
             + '<span style="font-size:10px;font-weight:700;color:rgba(255,255,255,.9)">' + rows.length + ' TEAMS</span></div>'
-            + standingsTableMarkup(rows, 'Division ' + division + ' 球隊排名') + '</div>';
+            + standingsTableMarkup(rows, titleText + ' 球隊排名') + '</div>';
         }).join('') + '</div>';
     }
 
