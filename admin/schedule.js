@@ -212,6 +212,7 @@
       teams = results[0] || [];
       populateTeamSelects();
       renderGamesTable(results[1] || []);
+      restoreRRFromGames(results[1] || []);
       renderPlayoffGraph(results[2] || [], results[3] || { brackets: [] });
     }).catch(function (err) {
       showMsg((err && err.message) || I18n.t('error.submitFailed'), 'error');
@@ -248,10 +249,27 @@
     });
   }
 
+  var SEASON3_GROUP_DIVISIONS = { A: 'CLUTCH', B: 'FASTBREAK', C: 'CROSSOVER' };
+
+  function isGamePublished(g) {
+    if (!g) return false;
+    var status = String(g.status || '').trim().toLowerCase();
+    if (status === 'completed') return true;
+    return !!(String(g.date || '').trim() && String(g.venue || '').trim());
+  }
+
+  function getSeason3MatchDivision(g) {
+    if (String(g.phase || '').trim().toLowerCase() === 'regular') return 'Cross';
+    var gid = String(g.groupId || '').trim().toUpperCase();
+    if (SEASON3_GROUP_DIVISIONS[gid]) return SEASON3_GROUP_DIVISIONS[gid];
+    return getMatchDivision(g.homeTeamId, g.awayTeamId);
+  }
+
   /**
-   * Rebuild around authoritative backend records. Every non-cancelled regular
-   * game, including completed games, is locked and counts toward five games.
-   * Saved drafts may restore date/time/venue only for regenerated new pairs.
+   * Rebuild around authoritative backend records.
+   * For Season 3, generated preliminary/regular fixtures exist in the backend
+   * with empty date/venue until the admin explicitly clicks Publish.
+   * For Season 2, every non-cancelled regular game in the backend is locked.
    */
   function restoreRRFromGames(games, draftSource, forceShow) {
     var activeTeamIds = {};
@@ -263,6 +281,60 @@
         String(g.status || 'scheduled').trim().toLowerCase() !== 'cancelled' &&
         activeTeamIds[String(g.homeTeamId)] && activeTeamIds[String(g.awayTeamId)];
     });
+    var drafts = getRRDraftFields(draftSource || loadRRState() || []);
+
+    if (isCurrentSeasonThree()) {
+      if (!regularGames.length) {
+        rrMatchups = [];
+        rrPanel.hidden = true;
+        return;
+      }
+      rrMatchups = regularGames.map(function (g) {
+        var published = isGamePublished(g);
+        return {
+          round: g.round || 0,
+          division: getSeason3MatchDivision(g),
+          phase: g.phase || '',
+          groupId: g.groupId || '',
+          homeId: g.homeTeamId,
+          awayId: g.awayTeamId,
+          homeName: g.homeTeamName || getTeamName(g.homeTeamId),
+          awayName: g.awayTeamName || getTeamName(g.awayTeamId),
+          date: g.date || '',
+          time: g.time || '',
+          venue: g.venue || '',
+          published: published,
+          gameId: g.id,
+          status: g.status || 'scheduled'
+        };
+      });
+      assignRounds(rrMatchups);
+      var s3Order = { CLUTCH: 0, FASTBREAK: 1, CROSSOVER: 2, CROSS: 3 };
+      rrMatchups.sort(function (a, b) {
+        var aOrder = s3Order[String(a.division || '').toUpperCase()];
+        var bOrder = s3Order[String(b.division || '').toUpperCase()];
+        return (aOrder === undefined ? 4 : aOrder) - (bOrder === undefined ? 4 : bOrder) ||
+          (a.round || 0) - (b.round || 0) ||
+          compareTeamName({ name: a.homeName }, { name: b.homeName });
+      });
+      rrMatchups.forEach(function (match) {
+        if (match.published) return;
+        var draft = drafts[pairKey(match.homeId, match.awayId)];
+        if (!draft) return;
+        match.date = draft.date;
+        match.time = draft.time;
+        match.venue = draft.venue;
+      });
+      var rrHint = rrPanel.querySelector('.admin-hint');
+      if (rrHint) {
+        rrHint.textContent = 'Season 3 已生成的分組賽對陣預設為「未發佈」草稿，不會顯示於公開賽程表；填寫日期、時間及場地並按「發佈」後才會公開。';
+      }
+      saveRRState();
+      rrPanel.hidden = false;
+      renderRoundRobin();
+      return;
+    }
+
     var publishedMatchups = regularGames.map(function (g) {
       return {
         round: g.round || 0,
@@ -276,7 +348,6 @@
       };
     });
 
-    var drafts = getRRDraftFields(draftSource || loadRRState() || []);
     if (!publishedMatchups.length && !forceShow) {
       rrMatchups = [];
       rrPanel.hidden = true;
@@ -369,6 +440,8 @@
         var statusBadge = '';
         if (g.status === 'cancelled') {
           statusBadge = ' <span class="badge badge--cancelled">' + I18n.t('admin.cancelled') + '</span>';
+        } else if (!isGamePublished(g)) {
+          statusBadge = ' <span class="badge badge--warning">未發佈</span>';
         }
         var cancelBtnHtml = g.status !== 'completed' && g.status !== 'cancelled'
           ? ' <button class="btn btn-sm btn-danger btn-cancel-game">' + I18n.t('admin.cancelGame') + '</button>'
@@ -1112,8 +1185,13 @@
   }
 
   function buildTeamSelectHtml(id, selectedId, division) {
-    var html = '<select id="' + id + '" class="admin-select rr-team-select" disabled title="Season 2 固定賽程不可交換球隊">';
-    getTeamsForDivision(division).forEach(function (t) {
+    var list = getTeamsForDivision(division);
+    if (!list.some(function (t) { return t.id === selectedId; })) {
+      list = teams;
+    }
+    var lockTitle = isCurrentSeasonThree() ? 'Season 3 分組賽程不可交換球隊' : 'Season 2 固定賽程不可交換球隊';
+    var html = '<select id="' + id + '" class="admin-select rr-team-select" disabled title="' + lockTitle + '">';
+    list.forEach(function (t) {
       html += '<option value="' + t.id + '"' + (t.id === selectedId ? ' selected' : '') + '>' + esc(t.name) + '</option>';
     });
     html += '</select>';
@@ -1345,13 +1423,24 @@
     setRRPublishControlsDisabled(true);
 
     refreshScheduleFromBackend(drafts, true).then(function () {
-      var validationError = validateSeason2Matchups(rrMatchups);
-      if (validationError) throw new Error(validationError);
+      if (!isCurrentSeasonThree()) {
+        var validationError = validateSeason2Matchups(rrMatchups);
+        if (validationError) throw new Error(validationError);
+      }
       var current = findRRMatchByPair(targetKey);
       if (!current) throw new Error('後端賽程已變更，此對賽已不再需要；請檢查最新賽程。');
       if (current.published) throw new Error('此對賽已經發佈，已重新載入最新賽程。');
       if (!current.date || !current.venue) throw new Error(I18n.t('admin.rrNeedDateVenue'));
       setRRPublishControlsDisabled(true);
+      if (current.gameId) {
+        return API.post('updateGame', {
+          gameId: current.gameId,
+          seasonId: seasonSelect.value,
+          date: current.date,
+          time: current.time,
+          venue: current.venue
+        });
+      }
       return API.post('createGame', {
         seasonId: seasonSelect.value,
         date: current.date,
@@ -1389,8 +1478,10 @@
     setRRPublishControlsDisabled(true);
 
     refreshScheduleFromBackend(drafts, true).then(function () {
-      var validationError = validateSeason2Matchups(rrMatchups);
-      if (validationError) throw new Error(validationError);
+      if (!isCurrentSeasonThree()) {
+        var validationError = validateSeason2Matchups(rrMatchups);
+        if (validationError) throw new Error(validationError);
+      }
 
       var toPublish = rrMatchups.filter(function (match) {
         return !match.published && match.date && match.venue;
@@ -1406,15 +1497,24 @@
       var publishSequence = Promise.resolve();
       toPublish.forEach(function (match) {
         publishSequence = publishSequence.then(function () {
-          return API.post('createGame', {
-            seasonId: seasonSelect.value,
-            date: match.date,
-            time: match.time,
-            venue: match.venue,
-            homeTeamId: match.homeId,
-            awayTeamId: match.awayId,
-            type: 'regular'
-          }).then(function () {
+          var req = match.gameId
+            ? API.post('updateGame', {
+                gameId: match.gameId,
+                seasonId: seasonSelect.value,
+                date: match.date,
+                time: match.time,
+                venue: match.venue
+              })
+            : API.post('createGame', {
+                seasonId: seasonSelect.value,
+                date: match.date,
+                time: match.time,
+                venue: match.venue,
+                homeTeamId: match.homeId,
+                awayTeamId: match.awayId,
+                type: 'regular'
+              });
+          return req.then(function () {
             results.push({ ok: true });
           }, function (err) {
             results.push({ ok: false, error: err });
