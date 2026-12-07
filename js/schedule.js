@@ -8,11 +8,13 @@
 
   // --- DOM 元素 ---
   var seasonSelect = document.getElementById('season-select');
+  var teamFilter = document.getElementById('team-filter');
   var tabBtns = document.querySelectorAll('.tab-btn');
   var tabPanels = document.querySelectorAll('.tab-panel');
 
   // 賽程列表
   var scheduleLoading = document.getElementById('schedule-loading');
+  var presetMatchupsPanel = document.getElementById('preset-matchups-panel');
   var scheduleEmpty = document.getElementById('schedule-empty');
   var scheduleList = document.getElementById('schedule-list');
   var scheduleTbody = document.getElementById('schedule-tbody');
@@ -39,7 +41,13 @@
           id: currentSeasonId,
           name: seasonSelect.options[seasonSelect.selectedIndex] ? seasonSelect.options[seasonSelect.selectedIndex].textContent : currentSeasonId
         };
+        if (teamFilter) teamFilter.value = '';
         _loadCurrentTab();
+      });
+    }
+    if (teamFilter) {
+      teamFilter.addEventListener('change', function () {
+        _applyTeamFilter();
       });
     }
   }
@@ -116,50 +124,222 @@
   }
 
   // --- 載入賽程列表 ---
-  // Team data cache for jersey colors
+  // Team & game caches for jersey colors and team filter
   var _teamsCache = [];
+  var _allRegularGamesCache = [];
+  var _publishedGamesCache = [];
+
+  function _populateTeamFilter(teams, allGames) {
+    if (!teamFilter) return;
+    var prev = teamFilter.value || '';
+    var s3GroupNames = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
+    var gameDivByTeam = {};
+    (allGames || []).forEach(function (g) {
+      if (String(g.phase || '').trim().toLowerCase() !== 'preliminary') return;
+      var label = s3GroupNames[String(g.groupId || '').trim().toUpperCase()];
+      if (!label) return;
+      if (g.homeTeamId) gameDivByTeam[String(g.homeTeamId)] = label;
+      if (g.awayTeamId) gameDivByTeam[String(g.awayTeamId)] = label;
+    });
+
+    var sorted = (teams || []).slice().sort(function (a, b) {
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    teamFilter.innerHTML = '<option value="">全部球隊</option>';
+    sorted.forEach(function (t) {
+      var opt = document.createElement('option');
+      opt.value = t.id;
+      var div = (typeof SeasonRules !== 'undefined') ? SeasonRules.getTeamDivision(t) : '';
+      if (!div || div === 'Unassigned') div = gameDivByTeam[String(t.id)] || '';
+      opt.textContent = div && div !== 'Unassigned' ? (t.name + ' (' + div + ')') : (t.name || t.id);
+      teamFilter.appendChild(opt);
+    });
+
+    if (prev && sorted.some(function (t) { return String(t.id) === String(prev); })) {
+      teamFilter.value = prev;
+    } else {
+      teamFilter.value = '';
+    }
+  }
+
+  function _enrichGamesWithTeams(games, teams) {
+    if (!teams || !teams.length) return;
+    var teamMap = {};
+    teams.forEach(function (t) { teamMap[t.id] = t; });
+    (games || []).forEach(function (g) {
+      var homeTeam = teamMap[g.homeTeamId];
+      var awayTeam = teamMap[g.awayTeamId];
+      if (!g.homeTeamName && homeTeam) g.homeTeamName = homeTeam.name || '';
+      if (!g.awayTeamName && awayTeam) g.awayTeamName = awayTeam.name || '';
+      g._homeJersey = homeTeam ? (homeTeam.jerseyHome || '') : '';
+      g._awayJersey = awayTeam ? (awayTeam.jerseyAway || '') : '';
+    });
+  }
 
   function _loadSchedule() {
     if (!currentSeasonId) return;
     _showEl(scheduleLoading);
     _hideEl(scheduleEmpty);
     _hideEl(scheduleList);
+    if (presetMatchupsPanel) presetMatchupsPanel.style.display = 'none';
 
     Promise.all([
       API.getSchedule(currentSeasonId),
       API.getTeams(currentSeasonId)
     ])
       .then(function (results) {
-        var games = _regularSeasonGames(results[0] || []);
+        var rawGames = results[0] || [];
         var teams = results[1] || [];
+        var allRegular = _allRegularSeasonGames(rawGames);
+        _enrichGamesWithTeams(allRegular, teams);
+        var published = allRegular.filter(_isPublishedGame);
+
         _teamsCache = teams;
+        _allRegularGamesCache = allRegular;
+        _publishedGamesCache = published;
+
         _hideEl(scheduleLoading);
-        _renderScheduleFormatNote(games, teams);
-        if (!games || games.length === 0) {
-          _showEl(scheduleEmpty);
-          return;
-        }
-        // Client-side team name resolution fallback + jersey color mapping
-        if (teams.length > 0) {
-          var teamMap = {};
-          teams.forEach(function (t) { teamMap[t.id] = t; });
-          games.forEach(function (g) {
-            var homeTeam = teamMap[g.homeTeamId];
-            var awayTeam = teamMap[g.awayTeamId];
-            if (!g.homeTeamName && homeTeam) g.homeTeamName = homeTeam.name || '';
-            if (!g.awayTeamName && awayTeam) g.awayTeamName = awayTeam.name || '';
-            // Attach jersey colors
-            g._homeJersey = homeTeam ? (homeTeam.jerseyHome || '') : '';
-            g._awayJersey = awayTeam ? (awayTeam.jerseyAway || '') : '';
-          });
-        }
-        _renderScheduleTable(games, teams);
-        _showEl(scheduleList);
+        _populateTeamFilter(teams, allRegular);
+        _renderScheduleFormatNote(published, teams);
+        _applyTeamFilter();
       })
       .catch(function () {
         _hideEl(scheduleLoading);
         _showEl(scheduleEmpty);
       });
+  }
+
+  function _applyTeamFilter() {
+    var selectedTeamId = teamFilter ? String(teamFilter.value || '').trim() : '';
+    if (!selectedTeamId) {
+      if (presetMatchupsPanel) {
+        presetMatchupsPanel.style.display = 'none';
+        presetMatchupsPanel.innerHTML = '';
+      }
+      if (!_publishedGamesCache.length) {
+        _hideEl(scheduleList);
+        _showEl(scheduleEmpty);
+        return;
+      }
+      _hideEl(scheduleEmpty);
+      _renderScheduleTable(_publishedGamesCache, _teamsCache);
+      _showEl(scheduleList);
+      return;
+    }
+
+    var teamPresetGames = _allRegularGamesCache.filter(function (g) {
+      return String(g.homeTeamId) === selectedTeamId || String(g.awayTeamId) === selectedTeamId;
+    });
+    var teamPublishedGames = teamPresetGames.filter(_isPublishedGame);
+
+    _renderPresetMatchupsPanel(selectedTeamId, teamPresetGames, _teamsCache);
+
+    if (teamPublishedGames.length) {
+      _renderScheduleTable(teamPublishedGames, _teamsCache);
+      _showEl(scheduleList);
+      _hideEl(scheduleEmpty);
+    } else {
+      _hideEl(scheduleList);
+      if (teamPresetGames.length) _hideEl(scheduleEmpty);
+      else _showEl(scheduleEmpty);
+    }
+  }
+
+  function _formatGameDivisionLabel(game, context) {
+    if (game.phase === 'preliminary') {
+      var s3Names = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
+      return '分組預賽' + (game.groupId ? ' ' + (s3Names[game.groupId] || ('Group ' + game.groupId)) : '');
+    }
+    if (game.phase === 'regular') {
+      return game.groupId ? '常規賽 Group ' + game.groupId : '跨組對壘';
+    }
+    if (game.phase === 'goldBelt') {
+      return '金腰帶爭奪戰';
+    }
+    if (context && context.rules.isDivisionRoundRobin) {
+      var homeDivision = context.teamDivisions[game.homeTeamId] || 'Unassigned';
+      var awayDivision = context.teamDivisions[game.awayTeamId] || 'Unassigned';
+      return homeDivision === awayDivision ? homeDivision : homeDivision + ' / ' + awayDivision;
+    }
+    return '常規賽';
+  }
+
+  function _renderPresetMatchupsPanel(teamId, presetGames, teams) {
+    if (!presetMatchupsPanel) return;
+    var team = (teams || []).filter(function (t) { return String(t.id) === String(teamId); })[0];
+    var teamName = team ? team.name : teamId;
+    var context = (typeof SeasonRules !== 'undefined') ? SeasonRules.buildContext(teams || [], presetGames || [], currentSeason || currentSeasonId) : null;
+
+    if (!presetGames.length) {
+      presetMatchupsPanel.style.display = 'none';
+      presetMatchupsPanel.innerHTML = '';
+      return;
+    }
+
+    var sorted = presetGames.slice().sort(function (a, b) {
+      var aPub = _isPublishedGame(a) ? 0 : 1;
+      var bPub = _isPublishedGame(b) ? 0 : 1;
+      if (aPub !== bPub) return aPub - bPub;
+      return String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')) ||
+        String(a.time || '').localeCompare(String(b.time || ''));
+    });
+
+    var publishedCount = sorted.filter(_isPublishedGame).length;
+    var pendingCount = sorted.length - publishedCount;
+
+    var rowsHtml = sorted.map(function (g, index) {
+      var isHome = String(g.homeTeamId) === String(teamId);
+      var oppId = isHome ? g.awayTeamId : g.homeTeamId;
+      var oppName = isHome ? (g.awayTeamName || g.awayTeamId) : (g.homeTeamName || g.homeTeamId);
+      var oppJersey = isHome ? (g._awayJersey || '') : (g._homeJersey || '');
+      var oppJerseyHtml = oppJersey ? ' <span class="jersey-badge" style="' + _jerseyStyle(oppJersey) + '"></span>' : '';
+      var sideLabel = isHome ? '主（淺）' : '客（深）';
+      var divLabel = _formatGameDivisionLabel(g, context);
+
+      var scheduleInfo = '';
+      var statusBadge = '';
+      if (g.status === 'completed') {
+        var hasQuarters = g.homeQ1 || g.homeQ2 || g.homeQ3 || g.homeQ4 || g.awayQ1 || g.awayQ2 || g.awayQ3 || g.awayQ4;
+        var hs = hasQuarters
+          ? (parseInt(g.homeQ1, 10) || 0) + (parseInt(g.homeQ2, 10) || 0) + (parseInt(g.homeQ3, 10) || 0) + (parseInt(g.homeQ4, 10) || 0)
+          : g.homeScore;
+        var as_ = hasQuarters
+          ? (parseInt(g.awayQ1, 10) || 0) + (parseInt(g.awayQ2, 10) || 0) + (parseInt(g.awayQ3, 10) || 0) + (parseInt(g.awayQ4, 10) || 0)
+          : g.awayScore;
+        scheduleInfo = _escHtml(Utils.formatDateWithDay(g.date)) + (g.venue ? ' · ' + _escHtml(g.venue) : '');
+        statusBadge = '<a class="game-result-link" href="game.html?id=' + encodeURIComponent(g.id) + '">' + _escHtml(hs + ' - ' + as_) + '</a>';
+      } else if (_isPublishedGame(g)) {
+        scheduleInfo = _escHtml(Utils.formatDateWithDay(g.date)) + ' ' + _escHtml(Utils.formatTime(g.time)) + ' · ' + _escHtml(g.venue);
+        statusBadge = '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(16,185,129,0.15);color:#10b981;">已排期</span>';
+      } else {
+        scheduleInfo = '<span class="text-muted">日期及場地待定</span>';
+        statusBadge = '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(245,158,11,0.15);color:#f59e0b;">待定</span>';
+      }
+
+      return '<tr>' +
+        '<td>#' + (index + 1) + '</td>' +
+        '<td>' + _escHtml(divLabel) + '</td>' +
+        '<td>' + _teamLink(oppId, oppName) + oppJerseyHtml + ' <span class="text-muted" style="font-size:12px;">(' + sideLabel + ')</span></td>' +
+        '<td>' + scheduleInfo + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '</tr>';
+    }).join('');
+
+    presetMatchupsPanel.innerHTML =
+      '<div style="background:var(--card-bg, #16213e);border:1px solid var(--border-color, rgba(255,255,255,0.1));border-radius:12px;padding:16px 20px;">' +
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">' +
+          '<h2 style="margin:0;font-size:1.1rem;">🏀 ' + _escHtml(teamName) + ' 預設對賽名單（共 ' + sorted.length + ' 場）</h2>' +
+          '<span class="text-muted" style="font-size:0.85rem;">已排期／完成：' + publishedCount + ' 場 · 待定：' + pendingCount + ' 場</span>' +
+        '</div>' +
+        '<div class="table-wrapper">' +
+          '<table class="data-table" aria-label="' + _escHtml(teamName) + ' 預設對賽名單">' +
+            '<thead><tr><th>場次</th><th>階段／分組</th><th>對手</th><th>日期／場地</th><th>狀態</th></tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>';
+    presetMatchupsPanel.style.display = 'block';
   }
 
   function _isPublishedGame(game) {
@@ -169,13 +349,16 @@
     return !!(String(game.date || '').trim() && String(game.venue || '').trim());
   }
 
-  function _regularSeasonGames(games) {
+  function _allRegularSeasonGames(games) {
     return (games || []).filter(function (game) {
       var type = String(game.type || 'regular').trim().toLowerCase();
       return (type === 'regular' || String(game.phase || '') === 'goldBelt') &&
-        String(game.status || '').trim().toLowerCase() !== 'cancelled' &&
-        _isPublishedGame(game);
+        String(game.status || '').trim().toLowerCase() !== 'cancelled';
     });
+  }
+
+  function _regularSeasonGames(games) {
+    return _allRegularSeasonGames(games).filter(_isPublishedGame);
   }
 
   function _renderScheduleFormatNote(games, teams) {
