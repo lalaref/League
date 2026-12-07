@@ -39,6 +39,7 @@ var SeasonRules = (function () {
     normalized = normalized.replace(/^division/, '').replace(/division$/, '');
     if (normalized === 'clutch') return 'Clutch';
     if (normalized === 'fastbreak') return 'Fastbreak';
+    if (normalized === 'crossover') return 'Crossover';
     return value || 'Unassigned';
   }
   function isReturningTeam(team) {
@@ -53,10 +54,14 @@ var SeasonRules = (function () {
     });
     var hasClutch = !!(divisions.Clutch && divisions.Clutch.length);
     var hasFastbreak = !!(divisions.Fastbreak && divisions.Fastbreak.length);
-    var divisionRoundRobin = isSeasonTwo(season) || (hasClutch && hasFastbreak);
-    var rules = divisionRoundRobin
-      ? { isDivisionRoundRobin:true, expectedGames:5, divisionCount:2, groupSize:8, groupMinSize:8, groupMaxSize:8, avoidReturningMatchups:false, label:'Season 2: Clutch 8 teams · Fastbreak 8 teams · 5 games per team' }
-      : { isDivisionRoundRobin:false, expectedGames:Number((season || {}).minGamesForRanking) || 7, avoidReturningMatchups:false, label:'Regular season' };
+    var hasCrossover = !!(divisions.Crossover && divisions.Crossover.length);
+    var s3 = isSeasonThree(season) || hasCrossover;
+    var divisionRoundRobin = !s3 && (isSeasonTwo(season) || (hasClutch && hasFastbreak));
+    var rules = s3
+      ? { isDivisionRoundRobin:false, isSeasonThree:true, expectedGames:6, divisionCount:3, avoidReturningMatchups:false, label:'Season 3: Clutch · Fastbreak · Crossover · 6 regular season games per team' }
+      : (divisionRoundRobin
+        ? { isDivisionRoundRobin:true, expectedGames:5, divisionCount:2, groupSize:8, groupMinSize:8, groupMaxSize:8, avoidReturningMatchups:false, label:'Season 2: Clutch 8 teams · Fastbreak 8 teams · 5 games per team' }
+        : { isDivisionRoundRobin:false, expectedGames:Number((season || {}).minGamesForRanking) || 7, avoidReturningMatchups:false, label:'Regular season' });
     return { rules:rules, season:season, teams:teams || [], games:games || [], teamMap:teamMap, teamMeta:teamMeta, teamIds:teamIds, teamDivisions:teamDivisions, divisions:divisions };
   }
   function getDivisionNames(context) {

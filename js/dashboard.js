@@ -103,22 +103,26 @@
 
   function getHomeDisplaySeasons(seasons) {
     var list = seasons || [];
-    var seasonOne = null;
+    var seasonThree = null;
     var seasonTwo = null;
     list.forEach(function (season) {
       if (!season || !season.id) return;
-      if (!seasonOne && isSeasonOne(season)) seasonOne = season;
+      if (!seasonThree && isSeasonThree(season)) seasonThree = season;
       if (!seasonTwo && isSeasonTwo(season)) seasonTwo = season;
     });
-    var selected = [];
-    if (seasonOne) selected.push(seasonOne);
-    if (seasonTwo && (!seasonOne || seasonTwo.id !== seasonOne.id)) selected.push(seasonTwo);
-    if (selected.length === 0) {
-      selected = list.filter(isActiveSeason);
-    }
-    if (selected.length === 0 && list.length) selected.push(list[list.length - 1]);
-    selected.sort(function (a, b) { return getSeasonSortNumber(a) - getSeasonSortNumber(b); });
-    return selected;
+    if (seasonThree) return [seasonThree];
+    if (seasonTwo) return [seasonTwo];
+    var active = list.filter(isActiveSeason);
+    if (active.length) return [active[active.length - 1]];
+    return list.length ? [list[list.length - 1]] : [];
+  }
+
+  function isSeasonThree(season) {
+    if (!season) return false;
+    var fmt = String(season.formatVersion || season.competitionFormat || season.format || '').trim().toLowerCase();
+    if (fmt === 'season3' || fmt === 'season-3' || fmt === 's3') return true;
+    var name = String(season.name || season.id || '').toLowerCase();
+    return /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name);
   }
 
   function isActiveSeason(season) {
@@ -641,7 +645,9 @@
     upcomingGamesEl.innerHTML = '<div class="loading" data-i18n="common.loading">' + I18n.t('common.loading') + '</div>';
 
     var comingEl = document.getElementById('coming-matches-list');
-    var displaySeasons = ((seasons && seasons.length) ? seasons : [currentSeason]).filter(isSeasonTwo);
+    var all = (seasons && seasons.length) ? seasons : [currentSeason];
+    var displaySeasons = all.filter(isSeasonThree);
+    if (!displaySeasons.length) displaySeasons = all.filter(isSeasonTwo);
     if (!displaySeasons.length) {
       var noData = '<p class="text-muted">' + I18n.t('common.noData') + '</p>';
       upcomingGamesEl.innerHTML = noData;
@@ -1120,7 +1126,9 @@
   function loadHomeLeaderboards(seasons) {
     if (!homeLeaderboardsEl) return;
     homeLeaderboardsEl.innerHTML = '<p class="text-muted">' + I18n.t('common.loading') + '</p>';
-    var displaySeasons = ((seasons && seasons.length) ? seasons : [currentSeason]).filter(isSeasonTwo);
+    var all = (seasons && seasons.length) ? seasons : [currentSeason];
+    var displaySeasons = all.filter(isSeasonThree);
+    if (!displaySeasons.length) displaySeasons = all.filter(isSeasonTwo);
     if (!displaySeasons.length) {
       homeLeaderboardsEl.innerHTML = '<p class="text-muted">' + I18n.t('common.noData') + '</p>';
       return;
