@@ -672,7 +672,11 @@
           });
 
           var minDate = todayYmd();
-          var upcoming = seasonData.games.filter(function (g) { return g.status === 'scheduled' && (!g.date || g.date >= minDate); });
+          var upcoming = seasonData.games.filter(function (g) {
+            var dateStr = String(g.date || '').trim();
+            var venueStr = String(g.venue || '').trim();
+            return g.status === 'scheduled' && !!dateStr && !!venueStr && dateStr >= minDate;
+          });
           upcoming.sort(function (a, b) { return (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''); });
           var next = upcoming.slice(0, 4);
           allUpcoming = allUpcoming.concat(next);

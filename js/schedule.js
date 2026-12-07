@@ -162,10 +162,19 @@
       });
   }
 
+  function _isPublishedGame(game) {
+    if (!game) return false;
+    var status = String(game.status || '').trim().toLowerCase();
+    if (status === 'completed') return true;
+    return !!(String(game.date || '').trim() && String(game.venue || '').trim());
+  }
+
   function _regularSeasonGames(games) {
     return (games || []).filter(function (game) {
       var type = String(game.type || 'regular').trim().toLowerCase();
-      return (type === 'regular' || String(game.phase || '') === 'goldBelt') && String(game.status || '').trim().toLowerCase() !== 'cancelled';
+      return (type === 'regular' || String(game.phase || '') === 'goldBelt') &&
+        String(game.status || '').trim().toLowerCase() !== 'cancelled' &&
+        _isPublishedGame(game);
     });
   }
 
