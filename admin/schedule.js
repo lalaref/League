@@ -40,9 +40,14 @@
   var playoffBracketsEl = document.getElementById('playoff-brackets');
   var season3FormatPanel = document.getElementById('season3-format-panel');
   var season3PreliminaryBtn = document.getElementById('btn-season3-preliminary');
+  var season3SyncPreliminaryBtn = document.getElementById('btn-season3-sync-preliminary');
   var season3RegularBtn = document.getElementById('btn-season3-regular');
   var season3CupsBtn = document.getElementById('btn-season3-cups');
   var season3GoldBeltBtn = document.getElementById('btn-season3-gold-belt');
+  var adminTeamFilter = document.getElementById('admin-team-filter');
+  var adminUnpublishedOnly = document.getElementById('admin-unpublished-only');
+  var adminFilterSummary = document.getElementById('admin-filter-summary');
+  var lastRenderedGames = [];
 
   var teams = [];
   var seasons = [];
@@ -91,9 +96,65 @@
   rrCloseBtn.addEventListener('click', hideRoundRobinPanel);
   rrPublishBtn.addEventListener('click', handlePublishAll);
   season3PreliminaryBtn.addEventListener('click', function () { runSeason3Action('generateSeason3Preliminary', '確定按現有球隊排序生成 Season 3 組內單循環預賽（18 隊＝45 場，21 隊＝63 場）？此操作不可重複。'); });
+  if (season3SyncPreliminaryBtn) season3SyncPreliminaryBtn.addEventListener('click', function () { runSeason3Action('syncSeason3PreliminaryGames', '確定按現有 Season 3 分組補齊所有漏排的組內單循環對賽（不會影響已排期及原有賽事）？'); });
   season3RegularBtn.addEventListener('click', function () { runSeason3Action('generateSeason3RegularSeason', '確定所有組內預賽已完成，並按各組名次生成 9 場跨組對壘（每隊 1 場）？每組 7 隊時會自動跳過。'); });
   season3CupsBtn.addEventListener('click', function () { runSeason3Action('generateSeason3Playoffs', '生成 Season 3 盃賽下一輪：首次建立外圍賽（9 隊盃賽）；完成外圍賽後建立八強；其後依次建立準決賽及決賽（MJ23 Cup 另加季軍賽）。確定繼續？'); });
   season3GoldBeltBtn.addEventListener('click', function () { runSeason3Action('generateSeason3GoldBelt', '確認生成 Season 3 MJ23 Cup 冠軍對達摩的金腰帶爭奪戰？'); });
+  if (adminTeamFilter) adminTeamFilter.addEventListener('change', applyAdminFilters);
+  if (adminUnpublishedOnly) adminUnpublishedOnly.addEventListener('change', applyAdminFilters);
+
+  // ============================================================
+  // Team filter (admin)
+  // ============================================================
+
+  function getAdminTeamFilter() {
+    return adminTeamFilter ? String(adminTeamFilter.value || '') : '';
+  }
+
+  function isUnpublishedOnly() {
+    return !!(adminUnpublishedOnly && adminUnpublishedOnly.checked);
+  }
+
+  function matchesTeamFilter(homeId, awayId) {
+    var tid = getAdminTeamFilter();
+    return !tid || String(homeId) === tid || String(awayId) === tid;
+  }
+
+  function populateAdminTeamFilter() {
+    if (!adminTeamFilter) return;
+    var prev = getAdminTeamFilter();
+    adminTeamFilter.innerHTML = '<option value="">全部球隊</option>';
+    teams.slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || '')); }).forEach(function (t) {
+      var o = document.createElement('option');
+      o.value = t.id;
+      var div = normalizeDivision(t);
+      o.textContent = (t.name || t.id) + (div && div !== 'UNASSIGNED' ? ' (' + div.charAt(0) + div.slice(1).toLowerCase() + ')' : '');
+      adminTeamFilter.appendChild(o);
+    });
+    adminTeamFilter.value = teams.some(function (t) { return String(t.id) === prev; }) ? prev : '';
+  }
+
+  function applyAdminFilters() {
+    syncRRInputs();
+    renderGamesTable(lastRenderedGames);
+    if (rrMatchups.length && !rrPanel.hidden) renderRoundRobin();
+  }
+
+  function gameMatchesAdminFilter(g) {
+    if (!matchesTeamFilter(g.homeTeamId, g.awayTeamId)) return false;
+    if (isUnpublishedOnly() && (g.status === 'cancelled' || isGamePublished(g))) return false;
+    return true;
+  }
+
+  function updateAdminFilterSummary(shownGames, totalGames) {
+    if (!adminFilterSummary) return;
+    if (!getAdminTeamFilter() && !isUnpublishedOnly()) { adminFilterSummary.textContent = ''; return; }
+    var rrShown = rrMatchups.filter(function (m) {
+      return matchesTeamFilter(m.homeId, m.awayId) && (!isUnpublishedOnly() || !m.published);
+    }).length;
+    adminFilterSummary.textContent = '賽事列表：' + shownGames + '/' + totalGames + ' 場' +
+      (rrMatchups.length ? ' · 對賽編輯：' + rrShown + '/' + rrMatchups.length + ' 場' : '');
+  }
 
   // ============================================================
   // Season / Team / Game loading
@@ -198,7 +259,7 @@
   function runSeason3Action(action, confirmation) {
     if (!seasonSelect.value || !isSeasonThree(getCurrentSeason())) return;
     if (confirmation && !confirm(confirmation)) return;
-    var buttons = [season3PreliminaryBtn, season3RegularBtn, season3CupsBtn, season3GoldBeltBtn];
+    var buttons = [season3PreliminaryBtn, season3SyncPreliminaryBtn, season3RegularBtn, season3CupsBtn, season3GoldBeltBtn].filter(Boolean);
     buttons.forEach(function(button) { button.disabled = true; });
     API.post(action, { seasonId: seasonSelect.value }).then(function (result) {
       showMsg((result && result.message) || 'Season 3 賽制已更新', 'success');
@@ -390,6 +451,7 @@
   }
 
   function populateTeamSelects() {
+    populateAdminTeamFilter();
     [homeSelect, awaySelect].forEach(function (sel) {
       sel.innerHTML = '<option value="">--</option>';
       teams.forEach(function (t) {
@@ -427,10 +489,13 @@
   }
 
   function renderGamesTable(games) {
+    lastRenderedGames = games || [];
     gamesBody.innerHTML = '';
-    var sortedGames = (games || []).slice().sort(function (a, b) {
+    var filteredGames = lastRenderedGames.filter(gameMatchesAdminFilter);
+    var sortedGames = filteredGames.slice().sort(function (a, b) {
       return String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || ''));
     });
+    updateAdminFilterSummary(filteredGames.length, lastRenderedGames.length);
     // Build team map for jersey colors
     var teamMap = {};
     teams.forEach(function (t) { teamMap[t.id] = t; });
@@ -1125,6 +1190,8 @@
     var currentKey = '';
 
     rrMatchups.forEach(function (m, idx) {
+      if (!matchesTeamFilter(m.homeId, m.awayId)) return;
+      if (isUnpublishedOnly() && m.published) return;
       // Round header
       var groupKey = (m.division || '') + ':' + m.round;
       if (groupKey !== currentKey) {
@@ -1182,6 +1249,7 @@
     });
 
     updatePublishAllBtn();
+    updateAdminFilterSummary(lastRenderedGames.filter(gameMatchesAdminFilter).length, lastRenderedGames.length);
   }
 
   function buildTeamSelectHtml(id, selectedId, division) {
@@ -1200,7 +1268,7 @@
 
   function updatePublishAllBtn() {
     var hasReady = rrMatchups.some(function (m) {
-      return !m.published && m.date && m.venue;
+      return !m.published && m.date && m.venue && matchesTeamFilter(m.homeId, m.awayId);
     });
     rrPublishBtn.disabled = !hasReady;
   }
@@ -1484,7 +1552,7 @@
       }
 
       var toPublish = rrMatchups.filter(function (match) {
-        return !match.published && match.date && match.venue;
+        return !match.published && match.date && match.venue && matchesTeamFilter(match.homeId, match.awayId);
       });
       if (!toPublish.length) throw new Error('沒有已填寫日期及場地的未發佈賽事。');
       if (!confirm(I18n.t('admin.rrPublishConfirm').replace('{count}', toPublish.length))) {
