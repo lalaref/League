@@ -858,6 +858,7 @@
     });
 
     Promise.all(displaySeasons.map(function (season) {
+      if (isSeasonThree(season)) return loadSeasonThreeGroups(season);
       return Promise.all([API.getGames(season.id), API.getTeams(season.id, true)]).then(function (results) {
         return { season: season, games: results[0] || [], teams: results[1] || [] };
       });
@@ -881,12 +882,61 @@
       flatWrapper.hidden = false;
     }
 
+    // Season 3: same source as standings.html — backend Season3Groups assignments
+    // and backend-calculated group standings (phase=group, per groupId).
+    function loadSeasonThreeGroups(season) {
+      return API.get('season3Groups', { seasonId: season.id }).catch(function () { return null; }).then(function (groupsData) {
+        var season3Ids = ['A', 'B', 'C'];
+        var groupIds = (groupsData && groupsData.divisions && groupsData.divisions.length)
+          ? groupsData.divisions.filter(function (id) { return season3Ids.indexOf(id) !== -1; })
+          : season3Ids;
+        if (!groupIds.length) groupIds = season3Ids;
+        return Promise.all(groupIds.map(function (groupId) {
+          return API.get('standings', { seasonId: season.id, phase: 'group', groupId: groupId })
+            .catch(function () { return []; })
+            .then(function (rows) { return { groupId: groupId, rows: rows || [] }; });
+        })).then(function (groups) {
+          return {
+            season: season,
+            season3Groups: groups,
+            groupNames: (groupsData && groupsData.groupNames) || { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' }
+          };
+        });
+      });
+    }
+
+    function renderSeasonThreeGroupCards(seasonData) {
+      var groupColors = {
+        A: { top: '#2563eb', gradient: 'linear-gradient(135deg,#1d4ed8,#2563eb)' },
+        B: { top: '#ea580c', gradient: 'linear-gradient(135deg,#c2410c,#ea580c)' },
+        C: { top: '#7c3aed', gradient: 'linear-gradient(135deg,#6d28d9,#7c3aed)' }
+      };
+      return '<div style="display:grid;grid-template-columns:1fr;gap:20px">'
+        + seasonData.season3Groups.map(function (group) {
+          var rows = group.rows || [];
+          var title = 'DIVISION ' + String(seasonData.groupNames[group.groupId] || ('Group ' + group.groupId)).toUpperCase();
+          var color = groupColors[group.groupId] || groupColors.A;
+          var body = rows.length
+            ? rows.map(function (team, idx) { return renderStandingRow(team, team.rank || (idx + 1)); }).join('')
+            : '<tr><td colspan="8" class="text-muted">暫無賽果</td></tr>';
+          return '<div style="overflow:hidden;background:#fff;border:1px solid #e5e7eb;border-top:4px solid ' + color.top + ';border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.08)">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:' + color.gradient + ';color:#fff">'
+            + '<h4 style="margin:0;font-family:\'Raleway\',sans-serif;font-size:13px;font-weight:900;letter-spacing:.1em;text-shadow:0 1px 2px rgba(0,0,0,.2)">' + escapeHtml(title) + '</h4>'
+            + '<span style="font-size:10px;font-weight:700;color:rgba(255,255,255,.9)">' + rows.length + ' TEAMS</span></div>'
+            + standingsTableMarkup([], title + ' 球隊排名').replace('<tbody></tbody>', '<tbody>' + body + '</tbody>')
+            + '</div>';
+        }).join('') + '</div>';
+    }
+
     function renderSeasonStandings(seasonData) {
       var label = formatSeasonLabel(seasonData.season);
       var seasonName = seasonData.season.name || 'Standings';
       var heading = '<div class="home-season-head">'
         + '<div class="home-season-title"><span class="home-season-label">' + escapeHtml(label) + '</span> · <span class="home-season-name">' + escapeHtml(seasonName) + '</span></div>'
         + '</div>';
+      if (seasonData.season3Groups) {
+        return '<section class="home-season-block">' + heading + renderSeasonThreeGroupCards(seasonData) + '</section>';
+      }
       if (seasonData.teams.length === 0) {
         return '<section class="home-season-block">' + heading
           + '<p class="text-muted">' + I18n.t('common.noData') + '</p></section>';
@@ -898,7 +948,7 @@
         ? SeasonRules.buildContext(seasonData.teams, regularGames, seasonData.season)
         : null;
       var body;
-      if (isSeasonThree(seasonData.season) || (context && context.rules.isSeasonThree)) {
+      if (context && context.rules.isSeasonThree) {
         body = renderSeasonThreeDivisions(standings, regularGames, context);
       } else if (context && context.rules.isDivisionRoundRobin && context.divisions.Clutch && context.divisions.Fastbreak) {
         body = renderVerticalDivisions(standings, context, ['Clutch', 'Fastbreak']);
