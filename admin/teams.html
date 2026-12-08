@@ -533,6 +533,7 @@
             if (teamCount === 18) return [6, 6, 6];
             if (teamCount === 19) return [7, 6, 6];
             if (teamCount === 21) return [7, 7, 7];
+            if (teamCount === 22) return [7, 8, 7];
             return null;
         }
 
@@ -616,10 +617,10 @@
             var count = (teams || []).length;
             s3GroupSizes = season3GroupSizesOf(count);
             season3StatusEl.textContent = '現有球隊 ' + count + ' 支；' + (s3GroupSizes
-                ? '可進行分組抽籤（' + (s3GroupSizes[0] === s3GroupSizes[1]
+                ? '可進行分組抽籤（' + (s3GroupSizes[0] === s3GroupSizes[1] && s3GroupSizes[1] === s3GroupSizes[2]
                     ? season3GroupIds.length + ' 組 × 每組 ' + s3GroupSizes[0] + ' 隊'
-                    : 'Clutch 7 隊、Fastbreak／Crossover 各 6 隊') + '）'
-                : '分組抽籤需要 18 支（3 組 × 6）、19 支（Clutch 7 ＋ 其餘各 6）或 21 支（3 組 × 7）現役球隊');
+                    : 'Clutch ' + s3GroupSizes[0] + ' 隊、Fastbreak ' + s3GroupSizes[1] + ' 隊、Crossover ' + s3GroupSizes[2] + ' 隊') + '）'
+                : '分組抽籤需要 18 支（3 組 × 6）、19 支（Clutch 7 ＋ 其餘各 6）、21 支（3 組 × 7）或 22 支（Clutch 7 ＋ Fastbreak 8 ＋ Crossover 7）現役球隊');
             if (s3GroupSizes) {
                 season3Draw.hidden = false;
                 setupSeason3Draw(teams);
