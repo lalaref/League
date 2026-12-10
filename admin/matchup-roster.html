@@ -21,12 +21,12 @@
       <p id="matchup-game-detail" class="matchup-game-detail" style="margin-top:16px">載入比賽資料中…</p>
       <div id="matchup-status" class="admin-message" role="alert" hidden></div>
       <div id="matchup-teams" class="matchup-team-grid" aria-live="polite"></div>
-      <div class="matchup-actions"><p class="matchup-note">只會儲存本場上陣名單，不會建立 Box Score 或影響任何統計。請先儲存名單，再開始即時記錄。</p><div class="matchup-action-buttons"><button id="btn-save-matchup-roster" type="button" class="btn btn-primary" disabled>儲存上陣名單</button><a id="btn-start-live-entry" class="btn btn-outline" href="#" aria-disabled="true" tabindex="-1">開始即時記錄</a></div></div>
+      <div class="matchup-actions"><p class="matchup-note">只會儲存本場上陣名單，不會建立 Box Score 或影響任何統計。按「開始即時記錄」會自動儲存名單並直接載入，無須重複選取球員。</p><div class="matchup-action-buttons"><button id="btn-save-matchup-roster" type="button" class="btn btn-primary" disabled>儲存上陣名單</button><a id="btn-start-live-entry" class="btn btn-outline" href="#" aria-disabled="true" tabindex="-1">開始即時記錄</a></div></div>
     </section>
   </main>
   <script src="../js/utils.js?v=20260409"></script>
   <script src="../js/api.js?v=20261014-matchup-roster"></script>
   <script src="auth.js?v=20260410"></script>
-  <script src="matchup-roster.js?v=20261015-direct-live"></script>
+  <script src="matchup-roster.js?v=20261210-auto-save-handoff"></script>
 </body>
 </html>

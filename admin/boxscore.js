@@ -27,8 +27,10 @@
   var attendanceAway = document.getElementById('attendance-away');
   var confirmAttendanceBtn = document.getElementById('btn-confirm-attendance');
   var quarterSection = document.getElementById('quarter-scores-section');
-  var requestedGameId = (new URLSearchParams(window.location.search)).get('gameId');
-  var timekeeperMode = (new URLSearchParams(window.location.search)).get('timekeeper') === '1';
+  var urlParams = new URLSearchParams(window.location.search);
+  var requestedGameId = urlParams.get('gameId');
+  var requestedSeasonId = urlParams.get('seasonId');
+  var timekeeperMode = urlParams.get('timekeeper') === '1';
 
   var currentGame = null;
   var allRosterPlayers = []; // all players from both teams
@@ -80,7 +82,12 @@
         o.value = s.id; o.textContent = s.name;
         seasonSelect.appendChild(o);
       });
-      if (defaultSeason) { seasonSelect.value = defaultSeason.id; loadGames(defaultSeason.id); }
+      var initialSeason = null;
+      if (requestedSeasonId) {
+        initialSeason = (seasons || []).find(function (s) { return String(s.id) === String(requestedSeasonId); }) || null;
+      }
+      initialSeason = initialSeason || defaultSeason;
+      if (initialSeason) { seasonSelect.value = initialSeason.id; loadGames(initialSeason.id); }
     }).catch(function () { showMessage(I18n.t('error.loadFailed'), 'error'); });
   }
 
@@ -157,7 +164,7 @@
     ]).then(function (r) {
       if (loadToken !== rosterLoadToken || gameSelect.value !== gameId) return null;
       _boxData = r[0]; var games = r[1] || []; var teams = r[2] || []; _savedGameRoster = r[3] || null;
-      currentGame = games.find(function (g) { return g.id === gameId; }) || null;
+      currentGame = games.find(function (g) { return String(g.id) === String(gameId); }) || null;
       console.log('[BoxScore] currentGame:', JSON.stringify(currentGame));
 
       // Client-side team name resolution — always override from teams list
@@ -178,8 +185,8 @@
       var rawAway = playerResults[1] || [];
       var homeId = currentGame ? currentGame.homeTeamId : '';
       var awayId = currentGame ? currentGame.awayTeamId : '';
-      var homePlayers = rawHome.filter(function(p) { return p.teamId === homeId; });
-      var awayPlayers = rawAway.filter(function(p) { return p.teamId === awayId; });
+      var homePlayers = rawHome.filter(function(p) { return String(p.teamId) === String(homeId); });
+      var awayPlayers = rawAway.filter(function(p) { return String(p.teamId) === String(awayId); });
       console.log('[BoxScore] filtered home=' + homePlayers.length + ' away=' + awayPlayers.length);
       var seen = {};
       var dedup = function (arr) {
@@ -212,23 +219,45 @@
         }
         var savedHomeIds = Array.isArray(_savedGameRoster && _savedGameRoster.homePlayerIds) ? _savedGameRoster.homePlayerIds.map(String) : [];
         var savedAwayIds = Array.isArray(_savedGameRoster && _savedGameRoster.awayPlayerIds) ? _savedGameRoster.awayPlayerIds.map(String) : [];
+        var handoff = consumeRosterHandoff(gameId);
+        if (handoff) {
+          if (!savedHomeIds.length && handoff.homePlayerIds.length) savedHomeIds = handoff.homePlayerIds;
+          if (!savedAwayIds.length && handoff.awayPlayerIds.length) savedAwayIds = handoff.awayPlayerIds;
+        }
+        var uniqueIds = function(ids) {
+          var map = {};
+          return ids.filter(function(id) {
+            if (!id || map[id]) return false;
+            map[id] = true;
+            return true;
+          });
+        };
+        savedHomeIds = uniqueIds(savedHomeIds);
+        savedAwayIds = uniqueIds(savedAwayIds);
         if (savedHomeIds.length && savedAwayIds.length) {
           var rosterById = {};
           allRosterPlayers.forEach(function(player) { rosterById[String(player.id)] = player; });
           var selectedHome = savedHomeIds.map(function(id) { return rosterById[id]; }).filter(function(player) { return player && player.side === 'home'; });
           var selectedAway = savedAwayIds.map(function(id) { return rosterById[id]; }).filter(function(player) { return player && player.side === 'away'; });
-          if (selectedHome.length === savedHomeIds.length && selectedAway.length === savedAwayIds.length) {
+          if (selectedHome.length > 0 && selectedAway.length > 0) {
             allPlayers = selectedHome.concat(selectedAway);
             attendanceSection.hidden = true;
             showQuarterScores();
             populateMvpSelect();
             renderBoxScore();
-            showMessage('已載入預先設定的上陣名單；如有臨時更改，可在下方管理名單。', 'success');
+            var skipped = (savedHomeIds.length - selectedHome.length) + (savedAwayIds.length - selectedAway.length);
+            showMessage(
+              skipped > 0
+                ? '已載入預先設定的上陣名單（略過 ' + skipped + ' 位已不在球隊名單的球員）；如有臨時更改，可在下方管理名單。'
+                : '已載入預先設定的上陣名單；如有臨時更改，可在下方管理名單。',
+              skipped > 0 ? 'info' : 'success'
+            );
             return;
           }
-          showMessage('預先設定的上陣名單與目前球員資料不符，請重新確認出席名單。', 'error');
+          showAttendanceSelection(savedHomeIds, savedAwayIds, '預先設定的上陣名單與目前球員資料不符，請重新確認出席名單。', 'error');
+          return;
         }
-        showAttendanceSelection();
+        showAttendanceSelection(savedHomeIds, savedAwayIds);
       }
     }).catch(function () {
       if (loadToken !== rosterLoadToken || gameSelect.value !== gameId) return;
@@ -239,8 +268,26 @@
 
   // loadTeamPlayers is superseded by the chained roster fetch inside loadGameRosters
 
+  function consumeRosterHandoff(targetGameId) {
+    try {
+      var key = 'allin_matchup_roster_handoff_' + String(targetGameId);
+      var raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      sessionStorage.removeItem(key);
+      var data = JSON.parse(raw);
+      if (!data || String(data.gameId) !== String(targetGameId)) return null;
+      if (data.savedAt && (Date.now() - Number(data.savedAt)) > 5 * 60 * 1000) return null;
+      return {
+        homePlayerIds: Array.isArray(data.homePlayerIds) ? data.homePlayerIds.map(String) : [],
+        awayPlayerIds: Array.isArray(data.awayPlayerIds) ? data.awayPlayerIds.map(String) : []
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
   // --- Attendance Selection ---
-  function showAttendanceSelection() {
+  function showAttendanceSelection(preselectedHomeIds, preselectedAwayIds, noticeMessage, noticeType) {
     // Hide boxscore UI elements only (don't reset currentGame)
     desktopWrapper.hidden = true; mobileWrapper.hidden = true; actionsEl.hidden = true; swipeHint.hidden = true;
     quarterSection.hidden = true;
@@ -253,12 +300,17 @@
     awayLabel.textContent = (currentGame.awayTeamName || currentGame.awayTeamId) + ' (客隊)';
     attendanceAway.appendChild(awayLabel);
 
+    var preselected = {};
+    (preselectedHomeIds || []).concat(preselectedAwayIds || []).forEach(function (id) {
+      preselected[String(id)] = true;
+    });
+
     allRosterPlayers.forEach(function (p, idx) {
       var container = p.side === 'home' ? attendanceHome : attendanceAway;
       var label = document.createElement('label');
       label.className = 'admin-attendance-item';
       var cb = document.createElement('input');
-      cb.type = 'checkbox'; cb.checked = false;
+      cb.type = 'checkbox'; cb.checked = !!preselected[String(p.id)];
       cb.dataset.rosterIndex = idx;
       label.appendChild(cb);
       var span = document.createElement('span');
@@ -268,7 +320,8 @@
     });
 
     attendanceSection.hidden = false;
-    hideMessage();
+    if (noticeMessage) showMessage(noticeMessage, noticeType || 'info');
+    else hideMessage();
   }
 
   function confirmAttendance() {

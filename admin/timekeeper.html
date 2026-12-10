@@ -60,8 +60,9 @@
           var label = (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
           var date = (typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : game.date) + (game.time ? ' · ' + game.time : '');
           var gameId = String(game.id);
-          var adminRosterLink = complete ? '' : '<a class="btn btn-outline" href="matchup-roster.html?gameId=' + encodeURIComponent(gameId) + '">管理兩隊名單</a>';
-          var scoreLink = '<a class="btn btn-primary" href="boxscore.html?timekeeper=1&gameId=' + encodeURIComponent(gameId) + '">' + (complete ? '查看／更正' : '開始即時記錄') + '</a>';
+          var seasonParam = '&seasonId=' + encodeURIComponent(seasonId);
+          var adminRosterLink = complete ? '' : '<a class="btn btn-outline" href="matchup-roster.html?gameId=' + encodeURIComponent(gameId) + seasonParam + '">管理兩隊名單</a>';
+          var scoreLink = '<a class="btn btn-primary" href="boxscore.html?timekeeper=1&gameId=' + encodeURIComponent(gameId) + seasonParam + '">' + (complete ? '查看／更正' : '開始即時記錄') + '</a>';
           var shares = complete ? '' : '<div class="timekeeper-share">' + shareCard('主隊', tokensByTeam[String(game.homeTeamId)] ? lineupUrl(gameId, tokensByTeam[String(game.homeTeamId)]) : '') + shareCard('客隊', tokensByTeam[String(game.awayTeamId)] ? lineupUrl(gameId, tokensByTeam[String(game.awayTeamId)]) : '') + '</div>';
           return '<article class="timekeeper-game"><div class="timekeeper-game-head"><div><time>' + escapeHtml(date) + '</time><strong>' + escapeHtml(label) + '</strong></div><div class="timekeeper-game-actions">' + adminRosterLink + scoreLink + '</div></div>' + shares + '</article>';
         }).join('');
