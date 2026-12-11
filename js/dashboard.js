@@ -586,11 +586,13 @@
     var homeLogo = _teamLogo(homeName);
     var awayLogo = _teamLogo(awayName);
 
-    // Parse date parts for the date column
+    // Parse date parts for the date column (supports YYYY-MM-DD, Google Sheets UTC ISO, and serial dates)
     var dayNum = '', monStr = '', dowStr = '';
     if (rawDate) {
-      var d = new Date(rawDate + 'T00:00:00');
-      if (!isNaN(d)) {
+      var normalizedYmd = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(rawDate).slice(0, 10) : String(rawDate).slice(0, 10);
+      var mParts = normalizedYmd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      var d = mParts ? new Date(parseInt(mParts[1], 10), parseInt(mParts[2], 10) - 1, parseInt(mParts[3], 10)) : new Date(rawDate);
+      if (!isNaN(d.getTime())) {
         dayNum = d.getDate();
         var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
         var days   = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -679,7 +681,8 @@
 
           var minDate = todayYmd();
           var upcoming = seasonData.games.filter(function (g) {
-            var dateStr = String(g.date || '').trim();
+            var rawDateStr = String(g.date || '').trim();
+            var dateStr = (rawDateStr && typeof Utils !== 'undefined') ? Utils.formatDateWithDay(rawDateStr).slice(0, 10) : rawDateStr;
             var venueStr = String(g.venue || '').trim();
             return g.status === 'scheduled' && !!dateStr && !!venueStr && dateStr >= minDate;
           });
@@ -765,7 +768,7 @@
       '深紅': '#9b2c2c', '粉紅': '#ed64a6', '粉紅色': '#ed64a6',
       '金色': '#d69e2e', '銀色': '#cbd5e0'
     };
-    return map[color] || (color.charAt(0) === '#' ? color : 'transparent');
+    return map[color] || (/^#[0-9a-fA-F]{3,6}$/.test(color) ? color : 'transparent');
   }
 
   // --- 聯賽公告（需求 3.3）---
@@ -1176,7 +1179,7 @@
 
     return '<tr>' +
       '<td>' + rank + '</td>' +
-      '<td>' + teamLink(team.id, name) + '</td>' +
+      '<td>' + teamLink(team.id || team.teamId, name) + '</td>' +
       '<td>' + played + '</td>' +
       '<td>' + wins + '</td>' +
       '<td>' + draws + '</td>' +
@@ -1350,7 +1353,7 @@
     if (recentGamesEl) recentGamesEl.innerHTML = noData;
     if (upcomingGamesEl) upcomingGamesEl.innerHTML = noData;
     if (announcementsEl) announcementsEl.innerHTML = noData;
-    if (standingsBody) standingsBody.innerHTML = '<tr><td colspan="6" class="text-muted" data-i18n="common.noData">' + I18n.t('common.noData') + '</td></tr>';
+    if (standingsBody) standingsBody.innerHTML = '<tr><td colspan="8" class="text-muted" data-i18n="common.noData">' + I18n.t('common.noData') + '</td></tr>';
     if (homeLeaderboardsEl) homeLeaderboardsEl.innerHTML = noData;
     if (achievementsEl) achievementsEl.innerHTML = noData;
   }

@@ -112,27 +112,27 @@ var Utils = (function () {
   function formatDateWithDay(raw) {
     if (raw === null || raw === undefined || raw === '') return '';
 
-    // Handle Google Sheets serial date number
+    // Handle Google Sheets serial date number (UTC avoids local DST/LMT shifts)
     if (typeof raw === 'number' || (typeof raw === 'string' && /^\d{5,}$/.test(String(raw).trim()))) {
       var serial = parseInt(raw, 10);
       if (serial > 1 && serial < 200000) {
-        var epoch = new Date(1899, 11, 30);
-        var sd = new Date(epoch.getTime() + serial * 86400000);
+        var sd = new Date(Date.UTC(1899, 11, 30 + serial));
         if (!isNaN(sd.getTime())) {
-          var sy = sd.getFullYear(); var sm = sd.getMonth() + 1; var sday = sd.getDate();
-          return sy + '-' + (sm < 10 ? '0' + sm : sm) + '-' + (sday < 10 ? '0' + sday : sday) + ' (' + DAY_NAMES_ZH[sd.getDay()] + ')';
+          var sy = sd.getUTCFullYear(); var sm = sd.getUTCMonth() + 1; var sday = sd.getUTCDate();
+          return sy + '-' + (sm < 10 ? '0' + sm : sm) + '-' + (sday < 10 ? '0' + sday : sday) + ' (' + DAY_NAMES_ZH[sd.getUTCDay()] + ')';
         }
       }
     }
 
     var str = String(raw).trim();
 
-    // If it's an ISO string with T and Z (UTC), parse with Date to get local time
+    // If it's an ISO string with T and Z (UTC), convert explicitly to HKT (UTC+8)
     if (str.indexOf('T') !== -1 && str.indexOf('Z') !== -1) {
       var d = new Date(str);
       if (!isNaN(d.getTime())) {
-        var y = d.getFullYear(); var m = d.getMonth() + 1; var day = d.getDate();
-        return y + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day) + ' (' + DAY_NAMES_ZH[d.getDay()] + ')';
+        var hk = new Date(d.getTime() + 8 * 3600000);
+        var y = hk.getUTCFullYear(); var m = hk.getUTCMonth() + 1; var day = hk.getUTCDate();
+        return y + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day) + ' (' + DAY_NAMES_ZH[hk.getUTCDay()] + ')';
       }
     }
 
@@ -165,7 +165,7 @@ var Utils = (function () {
       var num = raw;
       if (num >= 0 && num < 1) {
         var totalMinutes = Math.round(num * 24 * 60);
-        var fh = Math.floor(totalMinutes / 60);
+        var fh = Math.floor(totalMinutes / 60) % 24;
         var fm = totalMinutes % 60;
         return (fh < 10 ? '0' + fh : fh) + ':' + (fm < 10 ? '0' + fm : fm);
       }
@@ -181,13 +181,19 @@ var Utils = (function () {
       return (sh < 10 ? '0' + sh : sh) + ':' + (sm < 10 ? '0' + sm : sm);
     }
 
-    // ISO string with T — parse with Date to convert UTC to local time
+    // ISO string with T — convert UTC (Z) explicitly to HKT (UTC+8)
     if (str.indexOf('T') !== -1) {
       var d = new Date(str);
       if (!isNaN(d.getTime())) {
-        // Use local time methods (getHours/getMinutes) which auto-convert from UTC
-        var h = d.getHours();
-        var m = d.getMinutes();
+        var h, m;
+        if (str.indexOf('Z') !== -1) {
+          var hkTime = new Date(d.getTime() + 8 * 3600000);
+          h = hkTime.getUTCHours();
+          m = hkTime.getUTCMinutes();
+        } else {
+          h = d.getHours();
+          m = d.getMinutes();
+        }
         return (h < 10 ? '0' + h : h) + ':' + (m < 10 ? '0' + m : m);
       }
     }

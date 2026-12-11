@@ -405,8 +405,8 @@
       });
     }
 
-    // 綁定選擇事件
-    select.addEventListener('change', function () {
+    // 綁定選擇事件（使用 onchange 避免切換賽季時重複堆疊 listener）
+    select.onchange = function () {
       var selectedId = select.value;
       if (!selectedId) {
         document.getElementById('h2h-result').style.display = 'none';
@@ -414,7 +414,7 @@
         return;
       }
       renderH2H(selectedId, h2hData);
-    });
+    };
   }
 
   function getDefaultSeason(seasons) {
@@ -504,11 +504,11 @@
       } else if (g.won === false) {
         resultText = '<span class="text-error">L</span>';
       } else if (g.result) {
-        resultText = g.result;
+        resultText = escapeHtml(g.result);
       }
       return '<tr>' +
         '<td>' + escapeHtml(Utils.formatDateWithDay(g.date)) + '</td>' +
-        '<td>' + scoreText + '</td>' +
+        '<td>' + escapeHtml(scoreText) + '</td>' +
         '<td>' + resultText + '</td>' +
         '</tr>';
     }).join('');

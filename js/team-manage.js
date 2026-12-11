@@ -127,8 +127,8 @@
         '<td data-label="位置">' + esc(p.position || '-') + '</td>' +
         '<td data-label="照片">' + photoHtml + '</td>' +
         '<td data-label="操作">' +
-        '<button class="btn btn-sm btn-outline btn-edit-p" data-id="' + p.id + '">編輯</button> ' +
-        '<button class="btn btn-sm btn-outline btn-del-p" data-id="' + p.id + '">刪除</button>' +
+        '<button class="btn btn-sm btn-outline btn-edit-p" data-id="' + esc(p.id) + '">編輯</button> ' +
+        '<button class="btn btn-sm btn-outline btn-del-p" data-id="' + esc(p.id) + '">刪除</button>' +
         '</td>';
       playersBody.appendChild(tr);
     });
@@ -239,5 +239,12 @@
     setTimeout(function () { teamMsg.hidden = true; }, 4000);
   }
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 })();

@@ -265,7 +265,9 @@
       note: noteEl.value.trim(),
       updatedAt: new Date().toISOString()
     };
-    localStorage.setItem(localKey(), JSON.stringify(store));
+    try {
+      localStorage.setItem(localKey(), JSON.stringify(store));
+    } catch (e) {}
   }
 
   function mergeLocalBackup() {

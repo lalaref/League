@@ -290,7 +290,7 @@
     if (val == null || isNaN(val)) return '0.0%';
     var num = Number(val);
     // If value is between 0 and 1, convert to percentage
-    if (num > 0 && num < 1) num = num * 100;
+    if (num > 0 && num <= 1) num = num * 100;
     return num.toFixed(1) + '%';
   }
 

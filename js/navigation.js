@@ -49,7 +49,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && navMenu && navMenu.classList.contains('open')) {
       closeMenu();
-      hamburgerBtn.focus();
+      if (hamburgerBtn) hamburgerBtn.focus();
     }
   });
 

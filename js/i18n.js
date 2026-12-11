@@ -31,10 +31,14 @@ var I18n = (function () {
         // 載入失敗時降級使用繁體中文
         if (currentLang !== DEFAULT_LANG) {
           currentLang = DEFAULT_LANG;
-          return loadLanguage(DEFAULT_LANG).then(_updateDOM).catch(function () {
-            // 完全失敗，靜默處理
+          return loadLanguage(DEFAULT_LANG).then(function () {
+            _updateDOM();
+            _bindLangSwitchButtons();
+          }).catch(function () {
+            _bindLangSwitchButtons();
           });
         }
+        _bindLangSwitchButtons();
       });
   }
 
@@ -207,6 +211,9 @@ var I18n = (function () {
         span.textContent = currentLang === 'zh-TW' ? 'EN' : '中';
       }
     }
+    if (document.documentElement) {
+      document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-Hant';
+    }
   }
 
   /**
@@ -216,6 +223,8 @@ var I18n = (function () {
     if (typeof document === 'undefined') return;
     var btns = document.querySelectorAll('.lang-switch-btn');
     for (var i = 0; i < btns.length; i++) {
+      if (btns[i].dataset && btns[i].dataset.i18nBound === '1') continue;
+      if (btns[i].dataset) btns[i].dataset.i18nBound = '1';
       btns[i].addEventListener('click', function () {
         var nextLang = currentLang === 'zh-TW' ? 'en' : 'zh-TW';
         switchLanguage(nextLang);

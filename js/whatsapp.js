@@ -27,12 +27,12 @@ var WhatsAppShare = (function () {
       lines.push('📊 Box Score 摘要：');
 
       if (boxScore.homeStats && boxScore.homeStats.length > 0) {
-        lines.push(d.homeTeamName || 'Home' + ':');
+        lines.push((d.homeTeamName || 'Home') + ':');
         _appendPlayerLines(lines, boxScore.homeStats);
       }
       if (boxScore.awayStats && boxScore.awayStats.length > 0) {
         lines.push('');
-        lines.push(d.awayTeamName || 'Away' + ':');
+        lines.push((d.awayTeamName || 'Away') + ':');
         _appendPlayerLines(lines, boxScore.awayStats);
       }
     }

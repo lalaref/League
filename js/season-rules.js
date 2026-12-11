@@ -154,7 +154,7 @@ var SeasonRules = (function () {
     var homeScore = game.homeScore != null && game.homeScore !== '' ? Number(game.homeScore) : null;
     var awayScore = game.awayScore != null && game.awayScore !== '' ? Number(game.awayScore) : null;
     var completed = game.status === 'completed' || (homeScore !== null && awayScore !== null);
-    if (!completed || !isFinite(homeScore) || !isFinite(awayScore) || homeScore === awayScore) return null;
+    if (!completed || homeScore === null || awayScore === null || !isFinite(homeScore) || !isFinite(awayScore) || homeScore === awayScore) return null;
     var homeWin = homeScore > awayScore;
     return {
       id:text(homeWin ? game.homeTeamId : game.awayTeamId),
