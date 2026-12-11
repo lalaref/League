@@ -9,8 +9,23 @@ var API = (function () {
   /** @type {string} Google Apps Script Web App 部署 URL */
   var BASE_URL = 'https://script.google.com/macros/s/AKfycbzQkJC-1ZIAnsbXyC0M6_Hwh53pvKMuZ38j_eCIVCN4Pm-XwQ-0HguJR20RjGIRl_4P/exec';
 
-  /** @type {string} 管理後台 API Key */
-  var API_KEY = 'my-allin-secret-2026';
+  /** @type {string} 管理後台 API Key（由登入後動態設定，絕不硬編碼於前端） */
+  var API_KEY = '';
+  var API_KEY_STORAGE = 'aibl_admin_api_key';
+
+  function _getApiKey() {
+    if (API_KEY) return API_KEY;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        return sessionStorage.getItem(API_KEY_STORAGE) || '';
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  function _redactUrl(url) {
+    return String(url || '').replace(/([?&]apiKey=)[^&]*/gi, '$1***');
+  }
 
   /** @type {number} GET 請求超時時間（毫秒） */
   var TIMEOUT_MS = 30000;
@@ -34,7 +49,13 @@ var API = (function () {
    * @param {string} key - API Key
    */
   function setApiKey(key) {
-    API_KEY = key;
+    API_KEY = key || '';
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (API_KEY) sessionStorage.setItem(API_KEY_STORAGE, API_KEY);
+        else sessionStorage.removeItem(API_KEY_STORAGE);
+      }
+    } catch (e) {}
   }
 
   /**
@@ -92,7 +113,7 @@ var API = (function () {
     }
     queryParts.push('_t=' + Date.now());
     var url = BASE_URL + '?' + queryParts.join('&');
-    console.log('[API.get] BASE_URL =', BASE_URL, '| url =', url);
+    console.log('[API.get] BASE_URL =', BASE_URL, '| url =', _redactUrl(url));
 
     return _requestWithRetry(url, { method: 'GET', redirect: 'follow' }, 0, opts);
   }
@@ -114,7 +135,7 @@ var API = (function () {
       console.error('[API.post] ERROR: BASE_URL is invalid:', url);
       return Promise.reject(new Error('BASE_URL is not configured correctly. Current value: ' + url));
     }
-    var body = Object.assign({}, data, { action: action, apiKey: API_KEY });
+    var body = Object.assign({}, data, { action: action, apiKey: _getApiKey() });
     return postBody(url, body);
   }
 
@@ -148,10 +169,10 @@ var API = (function () {
   function _requestWithRetry(url, options, attempt, opts) {
     var maxRetries = (opts && opts.maxRetries !== undefined) ? opts.maxRetries : MAX_RETRIES;
     var timeoutMs = (opts && opts.timeoutMs !== undefined) ? opts.timeoutMs : TIMEOUT_MS;
-    console.log('[API._requestWithRetry] attempt', attempt, '| method:', options.method, '| url:', url);
+    console.log('[API._requestWithRetry] attempt', attempt, '| method:', options.method, '| url:', _redactUrl(url));
     return fetchWithTimeout(url, options, timeoutMs)
       .then(function (response) {
-        console.log('[API._requestWithRetry] response status:', response.status, '| url:', response.url);
+        console.log('[API._requestWithRetry] response status:', response.status, '| url:', _redactUrl(response.url));
         if (!response.ok) {
           throw new Error('HTTP ' + response.status + ' from ' + response.url);
         }
@@ -225,7 +246,7 @@ var API = (function () {
     return get('teams', { seasonId: seasonId, includeDeleted: includeDeleted ? 'true' : undefined });
   }
   function getTeamsWithTokens(seasonId) {
-    return get('teams', { seasonId: seasonId, includeTokens: 'true', apiKey: API_KEY });
+    return get('teams', { seasonId: seasonId, includeTokens: 'true', apiKey: _getApiKey() });
   }
   function getPlayers(teamId) { return get('players', { teamId: teamId }); }
   function getGames(seasonId) { return get('games', { seasonId: seasonId }); }
@@ -267,7 +288,7 @@ var API = (function () {
     return post('submitShotLocation', { gameId: gameId, playerId: playerId, x: x, y: y, made: made });
   }
   function saveTeamAvailability(teamToken, unavailableDates, note, submittedBy) {
-    return post('publicSaveTeamAvailability', {
+    return postPublic('publicSaveTeamAvailability', {
       teamToken: teamToken,
       unavailableDates: unavailableDates,
       note: note || '',

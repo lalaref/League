@@ -243,33 +243,43 @@
     var container = document.getElementById('quarter-scores-display');
     if (!container) return;
     // Show for completed games or whenever any Q value is present
-    var hasQS = game.status === 'completed' || game.homeScore != null || game.awayScore != null ||
-                game.homeQ1 || game.homeQ2 || game.homeQ3 || game.homeQ4 ||
-                game.awayQ1 || game.awayQ2 || game.awayQ3 || game.awayQ4;
+    var hasQuarters = !!(game.homeQ1 || game.homeQ2 || game.homeQ3 || game.homeQ4 ||
+                         game.awayQ1 || game.awayQ2 || game.awayQ3 || game.awayQ4);
+    var hasQS = game.status === 'completed' || game.homeScore != null || game.awayScore != null || hasQuarters;
     if (!hasQS) return;
 
-    // Always derive totals from Q1–Q4 so the Total column is self-consistent
-    var homeTotal = (parseInt(game.homeQ1, 10) || 0) + (parseInt(game.homeQ2, 10) || 0) +
-                    (parseInt(game.homeQ3, 10) || 0) + (parseInt(game.homeQ4, 10) || 0);
-    var awayTotal = (parseInt(game.awayQ1, 10) || 0) + (parseInt(game.awayQ2, 10) || 0) +
-                    (parseInt(game.awayQ3, 10) || 0) + (parseInt(game.awayQ4, 10) || 0);
+    // Derive totals from Q1–Q4 only when quarter data exists; otherwise preserve game.homeScore/awayScore
+    var homeTotal = hasQuarters
+      ? ((parseInt(game.homeQ1, 10) || 0) + (parseInt(game.homeQ2, 10) || 0) +
+         (parseInt(game.homeQ3, 10) || 0) + (parseInt(game.homeQ4, 10) || 0))
+      : (game.homeScore != null ? game.homeScore : 0);
+    var awayTotal = hasQuarters
+      ? ((parseInt(game.awayQ1, 10) || 0) + (parseInt(game.awayQ2, 10) || 0) +
+         (parseInt(game.awayQ3, 10) || 0) + (parseInt(game.awayQ4, 10) || 0))
+      : (game.awayScore != null ? game.awayScore : 0);
 
     container.hidden = false;
     var setEl = function(id, val) { var el = document.getElementById(id); if (el) el.textContent = val != null ? val : '-'; };
     setEl('qs-home-name', game.homeTeamName || game.homeTeamId || '主隊');
     setEl('qs-away-name', game.awayTeamName || game.awayTeamId || '客隊');
-    setEl('qs-hq1', game.homeQ1 || 0); setEl('qs-hq2', game.homeQ2 || 0);
-    setEl('qs-hq3', game.homeQ3 || 0); setEl('qs-hq4', game.homeQ4 || 0);
-    setEl('qs-aq1', game.awayQ1 || 0); setEl('qs-aq2', game.awayQ2 || 0);
-    setEl('qs-aq3', game.awayQ3 || 0); setEl('qs-aq4', game.awayQ4 || 0);
+    setEl('qs-hq1', hasQuarters ? (game.homeQ1 || 0) : '-');
+    setEl('qs-hq2', hasQuarters ? (game.homeQ2 || 0) : '-');
+    setEl('qs-hq3', hasQuarters ? (game.homeQ3 || 0) : '-');
+    setEl('qs-hq4', hasQuarters ? (game.homeQ4 || 0) : '-');
+    setEl('qs-aq1', hasQuarters ? (game.awayQ1 || 0) : '-');
+    setEl('qs-aq2', hasQuarters ? (game.awayQ2 || 0) : '-');
+    setEl('qs-aq3', hasQuarters ? (game.awayQ3 || 0) : '-');
+    setEl('qs-aq4', hasQuarters ? (game.awayQ4 || 0) : '-');
     setEl('qs-htotal', homeTotal);
     setEl('qs-atotal', awayTotal);
 
-    // Quarter scores are the source of truth — always sync the main scoreboard
-    var homeScoreEl = document.getElementById('home-score');
-    var awayScoreEl = document.getElementById('away-score');
-    if (homeScoreEl) homeScoreEl.textContent = homeTotal;
-    if (awayScoreEl) awayScoreEl.textContent = awayTotal;
+    // Only sync the main scoreboard from quarters when quarter scores are actually recorded
+    if (hasQuarters) {
+      var homeScoreEl = document.getElementById('home-score');
+      var awayScoreEl = document.getElementById('away-score');
+      if (homeScoreEl) homeScoreEl.textContent = homeTotal;
+      if (awayScoreEl) awayScoreEl.textContent = awayTotal;
+    }
   }
 
   /**

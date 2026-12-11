@@ -30,9 +30,12 @@
   }
 
   function escapeHtml(value) {
-    var div = document.createElement('div');
-    div.textContent = value || '';
-    return div.innerHTML;
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function selectedLineup() {
@@ -49,22 +52,30 @@
     return { playerIds: playerIds, jerseyNumberOverrides: jerseyNumberOverrides };
   }
 
-  function render(data) {
+  function render(data, preserveDraft) {
     loadingEl.hidden = true;
     if (!data || data.error) { showError((data && data.error) || '無法載入此場名單。'); return; }
     var game = data.game || {}, team = data.team || {};
     var date = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : game.date;
-    fixtureEl.textContent = date + (game.time ? ' · ' + game.time : '') + (game.venue ? ' · ' + game.venue : '') + '｜對手：' + (data.opponentName || '—');
+    var time = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
+    fixtureEl.textContent = date + (time ? ' · ' + time : '') + (game.venue ? ' · ' + game.venue : '') + '｜對手：' + (data.opponentName || '—');
     teamTitleEl.textContent = team.name || '球隊';
     sideEl.textContent = (team.side || '') + ' 名單';
     var selected = {};
-    (data.selectedPlayerIds || []).forEach(function (id) { selected[String(id)] = true; });
+    var draftOverrides = (preserveDraft && preserveDraft.jerseyNumberOverrides) || {};
+    if (preserveDraft && Array.isArray(preserveDraft.playerIds)) {
+      preserveDraft.playerIds.forEach(function (id) { selected[String(id)] = true; });
+    } else {
+      (data.selectedPlayerIds || []).forEach(function (id) { selected[String(id)] = true; });
+    }
     var players = data.players || [];
-    playersEl.innerHTML = players.length ? players.map(function (player) {
+    playersEl.innerHTML = players.length ? players.map(function (player, idx) {
       var defaultNumber = player.number !== undefined && player.number !== null && player.number !== '' ? String(player.number) : '?';
-      var override = player.jerseyNumberOverride || '';
+      var override = draftOverrides[String(player.id)] !== undefined ? draftOverrides[String(player.id)] : (player.jerseyNumberOverride || '');
       var displayNumber = override || defaultNumber;
-      return '<label class="lineup-player"><input type="checkbox" value="' + escapeHtml(player.id) + '"' + (selected[String(player.id)] ? ' checked' : '') + '><span class="lineup-player-number" data-default-number="' + escapeHtml(defaultNumber) + '">' + escapeHtml(displayNumber) + '</span><span>' + escapeHtml(player.name || '未命名球員') + '</span><span class="lineup-number-field"><label>本場背號</label><input class="lineup-game-number" type="text" inputmode="numeric" maxlength="3" value="' + escapeHtml(override) + '" placeholder="原：' + escapeHtml(defaultNumber) + '"></span></label>';
+      var cbId = 'lineup-cb-' + idx;
+      var numId = 'lineup-num-' + idx;
+      return '<div class="lineup-player"><input id="' + cbId + '" type="checkbox" value="' + escapeHtml(player.id) + '"' + (selected[String(player.id)] ? ' checked' : '') + '><label for="' + cbId + '" class="lineup-player-number" data-default-number="' + escapeHtml(defaultNumber) + '">' + escapeHtml(displayNumber) + '</label><label for="' + cbId + '">' + escapeHtml(player.name || '未命名球員') + '</label><span class="lineup-number-field"><label for="' + numId + '">本場背號</label><input id="' + numId + '" class="lineup-game-number" type="text" inputmode="numeric" maxlength="3" value="' + escapeHtml(override) + '" placeholder="原：' + escapeHtml(defaultNumber) + '"></span></div>';
     }).join('') : '<div class="lineup-empty">目前沒有可選球員，請聯絡聯賽管理員。</div>';
     contentEl.hidden = false;
     if (!data.editable) {
@@ -81,8 +92,10 @@
     }
   }
 
-  function load() {
-    API.getGameLineupByToken(gameId, teamToken).then(render).catch(function (error) {
+  function load(preserveDraft) {
+    API.getGameLineupByToken(gameId, teamToken).then(function (data) {
+      render(data, preserveDraft);
+    }).catch(function (error) {
       showError(error.message || '無法載入此場名單，請稍後再試。');
     });
   }
@@ -118,11 +131,13 @@
     if (!name) { alert('請輸入新球員名稱。'); return; }
     addPlayerButton.disabled = true;
     addPlayerButton.textContent = '加入中…';
-    API.createPublicPlayer(teamToken, name, number).then(function () {
+    API.createPublicPlayer(teamToken, name, number).then(function (res) {
+      var draft = selectedLineup();
+      if (res && res.playerId) draft.playerIds.push(String(res.playerId));
       if (newPlayerNameEl) newPlayerNameEl.value = '';
       if (newPlayerNumberEl) newPlayerNumberEl.value = '';
-      load();
-      alert('新球員已加入球隊名單。請勾選他並儲存本場上陣名單。');
+      load(draft);
+      alert('新球員已加入並自動勾選，請記得按「儲存本場上陣名單」。');
     }).catch(function (error) {
       alert(error.message || '新增球員失敗，請重試。');
     }).finally(function () {
