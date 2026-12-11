@@ -404,10 +404,7 @@
     }
 
     var gameId = game.id || _getGameIdFromUrl() || '';
-    var origin = (window.location && window.location.origin && window.location.origin.indexOf('http') === 0)
-      ? window.location.origin
-      : 'https://www.aiblhk.com';
-    var detailUrl = origin + '/game.html' + (gameId ? '?id=' + encodeURIComponent(gameId) : '');
+    var detailUrl = 'https://www.aiblhk.com/game.html' + (gameId ? '?id=' + encodeURIComponent(gameId) : '');
 
     lines.push('');
     lines.push('🔗 詳細數據統計：');
@@ -417,6 +414,28 @@
     return lines.join('\n');
   }
 
+  function _copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+        area.remove();
+        resolve();
+      } catch (err) {
+        area.remove();
+        reject(err);
+      }
+    });
+  }
+
   /**
    * 設定 WhatsApp 分享按鈕
    * @param {Object} game
@@ -424,14 +443,30 @@
    */
   function _setupWhatsAppShare(game, data) {
     var btn = document.getElementById('whatsapp-share-btn');
-    if (!btn) return;
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var message = _buildWhatsAppReport(game, data);
+        // 同時複製完整內容到剪貼簿，避免部分裝置 WhatsApp App 截斷長網址
+        _copyText(message).catch(function () {});
+        // 使用 api.whatsapp.com/send 避免 wa.me 轉址時截斷長訊息
+        var url = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(message);
+        window.open(url, '_blank');
+      });
+    }
 
-    btn.addEventListener('click', function () {
-      var message = _buildWhatsAppReport(game, data);
-      // 開啟 WhatsApp 分享（無指定電話號碼時使用空字串讓用戶自選聯絡人）
-      var url = 'https://wa.me/?text=' + encodeURIComponent(message);
-      window.open(url, '_blank');
-    });
+    var copyBtn = document.getElementById('copy-report-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        var message = _buildWhatsAppReport(game, data);
+        var original = copyBtn.textContent;
+        _copyText(message).then(function () {
+          copyBtn.textContent = '✓ 已複製完整賽後戰報';
+          setTimeout(function () { copyBtn.textContent = original; }, 2000);
+        }).catch(function () {
+          window.prompt('請手動複製以下戰報：', message);
+        });
+      });
+    }
   }
 
   /**
