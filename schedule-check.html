@@ -284,7 +284,14 @@
 <script src="js/season-rules.js?v=20261130-s3-default"></script>
 <script>
 var BASE_URL = 'https://script.google.com/macros/s/AKfycbzQkJC-1ZIAnsbXyC0M6_Hwh53pvKMuZ38j_eCIVCN4Pm-XwQ-0HguJR20RjGIRl_4P/exec';
-var API_KEY = 'my-allin-secret-2026';
+
+function getAdminApiKey() {
+  try {
+    return sessionStorage.getItem('aibl_admin_api_key') || '';
+  } catch (e) {
+    return '';
+  }
+}
 
 function apiFetch(action, params) {
   var qs = 'action=' + encodeURIComponent(action);
@@ -299,7 +306,9 @@ function apiFetch(action, params) {
 }
 
 function apiPost(action, data) {
-  var body = Object.assign({}, data || {}, { action: action, apiKey: API_KEY });
+  var apiKey = getAdminApiKey();
+  if (!apiKey) return Promise.reject(new Error('Admin login required'));
+  var body = Object.assign({}, data || {}, { action: action, apiKey: apiKey });
   return fetch(BASE_URL, {
     method: 'POST',
     redirect: 'follow',
@@ -659,12 +668,15 @@ function formatNoteDate(value) {
 function loadAdminNote(seasonId, startDate, endDate, data) {
   currentAdminNoteMeta = { seasonId: seasonId, startDate: startDate, endDate: endDate };
   adminAvailabilityNote.value = data.note || '';
+  var hasAdminKey = !!getAdminApiKey();
+  adminAvailabilityNote.disabled = !hasAdminKey;
   if (data.error) adminNoteStatus.textContent = 'Could not load global note';
+  else if (!hasAdminKey) adminNoteStatus.textContent = adminAvailabilityNote.value ? 'Read-only (login to /admin to edit)' : 'Read-only (login to /admin to edit)';
   else adminNoteStatus.textContent = adminAvailabilityNote.value ? 'Saved globally' : 'No note yet';
 }
 
 function scheduleAdminNoteSave() {
-  if (!currentAdminNoteMeta) return;
+  if (!currentAdminNoteMeta || !getAdminApiKey()) return;
   clearTimeout(adminNoteSaveTimer);
   adminNoteStatus.textContent = 'Saving...';
   adminNoteSaveTimer = setTimeout(function() {
