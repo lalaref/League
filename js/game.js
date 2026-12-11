@@ -314,6 +314,110 @@
   }
 
   /**
+   * 依戰報模板格式化 WhatsApp 分享內容
+   * @param {Object} game
+   * @param {Object} data - 完整 boxscore 數據
+   * @returns {string}
+   */
+  function _buildWhatsAppReport(game, data) {
+    var homeName = game.homeTeamName || game.homeTeamId || 'Home';
+    var awayName = game.awayTeamName || game.awayTeamId || 'Away';
+    var hasQuarters = !!(game.homeQ1 || game.homeQ2 || game.homeQ3 || game.homeQ4 ||
+                         game.awayQ1 || game.awayQ2 || game.awayQ3 || game.awayQ4);
+    var homeScore = hasQuarters
+      ? ((parseInt(game.homeQ1, 10) || 0) + (parseInt(game.homeQ2, 10) || 0) +
+         (parseInt(game.homeQ3, 10) || 0) + (parseInt(game.homeQ4, 10) || 0))
+      : (game.homeScore != null ? parseInt(game.homeScore, 10) || 0 : 0);
+    var awayScore = hasQuarters
+      ? ((parseInt(game.awayQ1, 10) || 0) + (parseInt(game.awayQ2, 10) || 0) +
+         (parseInt(game.awayQ3, 10) || 0) + (parseInt(game.awayQ4, 10) || 0))
+      : (game.awayScore != null ? parseInt(game.awayScore, 10) || 0 : 0);
+
+    var outcome = homeScore > awayScore
+      ? '(' + homeName + '勝)'
+      : (awayScore > homeScore ? '(' + awayName + '勝)' : '(和局)');
+
+    var lines = [];
+    lines.push('🏀【賽後戰報】AIBL 賽事結果');
+    lines.push(homeName + ' vs ' + awayName);
+    lines.push('最終比分：' + homeScore + ' : ' + awayScore + ' ' + outcome);
+
+    if (hasQuarters) {
+      lines.push('');
+      lines.push('各節比分 (' + homeName + ' vs ' + awayName + ')：');
+      lines.push('Q1：' + (parseInt(game.homeQ1, 10) || 0) + ' : ' + (parseInt(game.awayQ1, 10) || 0));
+      lines.push('Q2：' + (parseInt(game.homeQ2, 10) || 0) + ' : ' + (parseInt(game.awayQ2, 10) || 0));
+      lines.push('Q3：' + (parseInt(game.homeQ3, 10) || 0) + ' : ' + (parseInt(game.awayQ3, 10) || 0));
+      lines.push('Q4：' + (parseInt(game.homeQ4, 10) || 0) + ' : ' + (parseInt(game.awayQ4, 10) || 0));
+    }
+
+    var homeStats = _dedupeBoxScoreStats(data.homeStats || []);
+    var awayStats = _dedupeBoxScoreStats(data.awayStats || []);
+
+    function getReb(p) {
+      return p.reb != null ? p.reb : ((parseInt(p.oreb, 10) || 0) + (parseInt(p.dreb, 10) || 0));
+    }
+    function formatNumPrefix(p) {
+      return (p.number != null && p.number !== '') ? ('#' + p.number + ' ') : '';
+    }
+
+    // MVP section
+    if (game.mvpPlayerId) {
+      var allStats = homeStats.concat(awayStats);
+      var mvp = allStats.find(function (p) { return String(p.playerId) === String(game.mvpPlayerId); }) || null;
+      if (mvp) {
+        var mvpName = mvp.playerName || mvp.playerId || 'MVP';
+        var mvpTeam = mvp.teamName || (String(mvp.teamId) === String(game.homeTeamId) ? homeName : awayName) || mvp.teamId || '—';
+        lines.push('');
+        lines.push('🌟 全場 MVP：');
+        lines.push(formatNumPrefix(mvp) + mvpName);
+        lines.push('所屬球隊：' + mvpTeam);
+        lines.push((mvp.pts != null ? mvp.pts : 0) + ' PTS • ' + getReb(mvp) + ' REB • ' + (mvp.ast != null ? mvp.ast : 0) + ' AST');
+      }
+    }
+
+    // Top 3 scorers per team
+    function topPlayers(stats) {
+      return stats.slice().sort(function (a, b) {
+        return ((b.pts || 0) - (a.pts || 0)) || (getReb(b) - getReb(a)) || ((b.ast || 0) - (a.ast || 0));
+      }).slice(0, 3);
+    }
+    function formatPlayerLine(p) {
+      var name = p.playerName || p.playerId || '—';
+      return formatNumPrefix(p) + name + ' - ' + (p.pts != null ? p.pts : 0) + '分 ' + getReb(p) + '籃板 ' + (p.ast != null ? p.ast : 0) + '助攻';
+    }
+
+    var topHome = topPlayers(homeStats);
+    var topAway = topPlayers(awayStats);
+    if (topHome.length || topAway.length) {
+      lines.push('');
+      lines.push('📊 球員數據重點：');
+      if (topHome.length) {
+        lines.push(homeName);
+        topHome.forEach(function (p) { lines.push(formatPlayerLine(p)); });
+      }
+      if (topAway.length) {
+        if (topHome.length) lines.push('');
+        lines.push(awayName);
+        topAway.forEach(function (p) { lines.push(formatPlayerLine(p)); });
+      }
+    }
+
+    var gameId = game.id || _getGameIdFromUrl() || '';
+    var origin = (window.location && window.location.origin && window.location.origin.indexOf('http') === 0)
+      ? window.location.origin
+      : 'https://www.aiblhk.com';
+    var detailUrl = origin + '/game.html' + (gameId ? '?id=' + encodeURIComponent(gameId) : '');
+
+    lines.push('');
+    lines.push('🔗 詳細數據統計：');
+    lines.push(detailUrl);
+    lines.push('辛苦各位球員，我們下次比賽見！☺️');
+
+    return lines.join('\n');
+  }
+
+  /**
    * 設定 WhatsApp 分享按鈕
    * @param {Object} game
    * @param {Object} data - 完整 boxscore 數據
@@ -323,18 +427,7 @@
     if (!btn) return;
 
     btn.addEventListener('click', function () {
-      var gameData = {
-        date: Utils.formatDateWithDay(game.date),
-        homeTeamName: game.homeTeamName || game.homeTeamId || 'Home',
-        awayTeamName: game.awayTeamName || game.awayTeamId || 'Away',
-        homeScore: game.homeScore,
-        awayScore: game.awayScore
-      };
-      var boxScore = {
-        homeStats: data.homeStats || [],
-        awayStats: data.awayStats || []
-      };
-      var message = WhatsAppShare.formatGameMessage(gameData, boxScore);
+      var message = _buildWhatsAppReport(game, data);
       // 開啟 WhatsApp 分享（無指定電話號碼時使用空字串讓用戶自選聯絡人）
       var url = 'https://wa.me/?text=' + encodeURIComponent(message);
       window.open(url, '_blank');
