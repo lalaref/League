@@ -35,7 +35,7 @@
     function showStatus(message, type) { statusEl.textContent = message; statusEl.className = 'admin-message admin-message--' + (type || 'info'); statusEl.hidden = false; }
     function isSeasonThree(season) { var format = String((season && (season.formatVersion || season.competitionFormat || season.format)) || '').toLowerCase(); var name = String((season && (season.name || season.id)) || '').toLowerCase(); return format === 'season3' || format === 'season-3' || format === 's3' || /(?:season|s)\s*0?3\b/.test(name) || /第\s*(?:三|3)\s*(?:季|屆)/.test(name); }
     function defaultSeason(seasons) { var list = seasons || []; var active = list.filter(function (season) { return String(season.status || '').toLowerCase() === 'active'; }); for (var i = 0; i < active.length; i++) { if (isSeasonThree(active[i])) return active[i]; } return active[active.length - 1] || list[list.length - 1]; }
-    function escapeHtml(value) { var div = document.createElement('div'); div.textContent = value || ''; return div.innerHTML; }
+    function escapeHtml(value) { return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
     function lineupUrl(gameId, teamToken) { var url = new URL('../game-lineup.html', window.location.href); url.searchParams.set('gameId', gameId); url.searchParams.set('teamToken', teamToken); return url.href; }
     function shareCard(label, url) {
       if (!url) return '<div class="timekeeper-share-card"><strong>' + label + '</strong><span>未設定可分享連結</span></div>';
@@ -58,7 +58,8 @@
         gamesEl.innerHTML = games.map(function (game) {
           var complete = String(game.status || '').toLowerCase() === 'completed';
           var label = (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
-          var date = (typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : game.date) + (game.time ? ' · ' + game.time : '');
+          var formattedTime = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
+          var date = (typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : game.date) + (formattedTime ? ' · ' + formattedTime : '');
           var gameId = String(game.id);
           var seasonParam = '&seasonId=' + encodeURIComponent(seasonId);
           var adminRosterLink = complete ? '' : '<a class="btn btn-outline" href="matchup-roster.html?gameId=' + encodeURIComponent(gameId) + seasonParam + '">管理兩隊名單</a>';
@@ -76,13 +77,26 @@
       copyText(button.getAttribute('data-copy-lineup-url')).then(function () { button.textContent = '✓ 已複製'; window.setTimeout(function () { button.textContent = original; }, 1500); }).catch(function () { showStatus('無法複製連結，請按「開啟」後從瀏覽器複製網址。', 'error'); });
     });
 
-    API.getSeasons().then(function (seasons) {
-      seasonSelect.innerHTML = '';
-      (seasons || []).forEach(function (season) { var option = document.createElement('option'); option.value = season.id; option.textContent = season.name || season.id; seasonSelect.appendChild(option); });
-      var current = defaultSeason(seasons);
-      if (current) { seasonSelect.value = current.id; loadGames(); } else { showStatus('沒有可用賽季', 'error'); }
-    }).catch(function () { showStatus('無法載入賽季', 'error'); });
-    seasonSelect.addEventListener('change', loadGames);
+    function initTimekeeper() {
+      API.getSeasons().then(function (seasons) {
+        seasonSelect.innerHTML = '';
+        (seasons || []).forEach(function (season) { var option = document.createElement('option'); option.value = season.id; option.textContent = season.name || season.id; seasonSelect.appendChild(option); });
+        var savedSeasonId = new URLSearchParams(window.location.search).get('seasonId') || '';
+        if (!savedSeasonId) { try { savedSeasonId = sessionStorage.getItem('allin_timekeeper_season') || ''; } catch (e) {} }
+        var matched = savedSeasonId && (seasons || []).find(function (season) { return String(season.id) === String(savedSeasonId); });
+        var current = matched || defaultSeason(seasons);
+        if (current) { seasonSelect.value = current.id; loadGames(); } else { showStatus('沒有可用賽季', 'error'); }
+      }).catch(function () { showStatus('無法載入賽季', 'error'); });
+    }
+    if (window.AdminAuth && typeof AdminAuth.onReady === 'function') {
+      AdminAuth.onReady(initTimekeeper);
+    } else {
+      initTimekeeper();
+    }
+    seasonSelect.addEventListener('change', function () {
+      try { sessionStorage.setItem('allin_timekeeper_season', seasonSelect.value || ''); } catch (e) {}
+      loadGames();
+    });
   })();
   </script>
 </body>

@@ -436,6 +436,7 @@
     var rows = boxscoreBody.querySelectorAll('tr[data-player-index]');
     if (!rows.length || !gameId()) {
       panel.hidden = true;
+      document.body.classList.remove('live-entry-active');
       return;
     }
     playerMap = {};
@@ -452,10 +453,14 @@
         side: row.querySelector('#stat-' + index + '-pts') && row.querySelector('#stat-' + index + '-pts').closest('tr').previousElementSibling ? '' : '',
         teamId: ''
       };
-      // Team headers are rendered immediately before each player block.
-      var sibling = row.previousElementSibling;
-      while (sibling && !sibling.classList.contains('admin-team-header-row')) sibling = sibling.previousElementSibling;
-      player.side = sibling && /主隊|Home/i.test(sibling.textContent) ? 'home' : 'away';
+      // Prefer explicit data-side attribute from boxscore.js; fall back to team header text.
+      if (row.dataset.side === 'home' || row.dataset.side === 'away') {
+        player.side = row.dataset.side;
+      } else {
+        var sibling = row.previousElementSibling;
+        while (sibling && !sibling.classList.contains('admin-team-header-row')) sibling = sibling.previousElementSibling;
+        player.side = sibling && /主隊|Home/i.test(sibling.textContent) ? 'home' : 'away';
+      }
       playerMap[index] = player;
       if (player.id) playerIndexById[player.id] = index;
     });
@@ -574,12 +579,15 @@
     document.querySelectorAll('.live-player-tile').forEach(function (button) {
       button.classList.toggle('is-selected', button.dataset.playerIndex === activePlayerIndex);
     });
+    selectedLabel.hidden = false;
+    selectedLabel.classList.remove('is-warning');
     selectedLabel.textContent = '已選：' + playerMap[activePlayerIndex].label.split(' ')[0];
     refreshDisplay();
   }
 
   function applyEvent(label, deltas, scoreDelta, highlightEligible) {
     if (activePlayerIndex === null || !playerMap[activePlayerIndex]) {
+      selectedLabel.hidden = false;
       selectedLabel.textContent = '請先點選球員';
       selectedLabel.classList.add('is-warning');
       return false;
@@ -617,10 +625,15 @@
       persistClockState();
       refreshClockStatus();
     }
-    activePlayerIndex = event.playerIndex;
-    activeSide = event.side;
-    persistDraft();
-    refreshDisplay();
+    if (playerMap[event.playerIndex]) {
+      selectPlayer(event.playerIndex);
+      persistDraft();
+    } else {
+      activePlayerIndex = event.playerIndex;
+      activeSide = event.side;
+      persistDraft();
+      refreshDisplay();
+    }
   }
 
   function refreshDisplay() {
@@ -803,13 +816,11 @@
 
   document.addEventListener('allin:boxscoreRosterChanged', function (event) {
     if (!event.detail || String(event.detail.gameId || '') !== gameId()) return;
-    try { localStorage.removeItem(draftKey()); } catch (error) { /* ignore */ }
     eventStack = [];
     activePlayerIndex = null;
-    timeouts = createDefaultTimeouts();
-    teamFoulsByQuarter = createDefaultTeamFouls();
     restoreAttemptedForGame = gameId();
-    statusEl.textContent = '球員名單已變更；目前統計已保留，本機 Undo／還原草稿已重設';
+    persistDraft();
+    statusEl.textContent = '球員名單已變更；目前統計、暫停及隊犯已保留，本機 Undo 記錄已重設';
     refreshDisplay();
   });
 

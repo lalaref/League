@@ -848,7 +848,11 @@
             });
         }
 
-        loadSeasons();
+        if (window.AdminAuth && typeof AdminAuth.onReady === 'function') {
+            AdminAuth.onReady(loadSeasons);
+        } else {
+            loadSeasons();
+        }
     })();
     </script>
 </body>

@@ -125,9 +125,10 @@
   }
 
   function loadGames(seasonId) {
+    hideBoxScore();
     if (!seasonId) {
       gameSelect.innerHTML = '<option value="">--</option>';
-      gameSelect.disabled = true; hideBoxScore(); return;
+      gameSelect.disabled = true; return;
     }
     API.getGames(seasonId).then(function (games) {
       var sortedGames = (games || []).slice().sort(function (a, b) {
@@ -142,11 +143,23 @@
         o.textContent = dateStr + (timeStr ? ' ' + timeStr : '') + ' — ' + (g.homeTeamName || g.homeTeamId) + ' vs ' + (g.awayTeamName || g.awayTeamId) + (g.status === 'completed' ? ' ✓' : '');
         gameSelect.appendChild(o);
       });
-      if (requestedGameId && sortedGames.some(function (g) { return String(g.id) === String(requestedGameId); })) {
-        gameSelect.value = requestedGameId;
-        var directGameId = requestedGameId;
-        requestedGameId = '';
-        loadGameRosters(directGameId);
+      if (requestedGameId) {
+        if (sortedGames.some(function (g) { return String(g.id) === String(requestedGameId); })) {
+          gameSelect.value = requestedGameId;
+          var directGameId = requestedGameId;
+          requestedGameId = '';
+          loadGameRosters(directGameId);
+        } else if (!requestedSeasonId) {
+          var fallbackGameId = requestedGameId;
+          API.getBoxScore(fallbackGameId).then(function (boxData) {
+            var targetSeasonId = boxData && boxData.game && boxData.game.seasonId ? String(boxData.game.seasonId) : '';
+            if (targetSeasonId && targetSeasonId !== String(seasonSelect.value)) {
+              requestedSeasonId = targetSeasonId;
+              seasonSelect.value = targetSeasonId;
+              loadGames(targetSeasonId);
+            }
+          }).catch(function () {});
+        }
       }
     }).catch(function () { showMessage(I18n.t('error.loadFailed'), 'error'); });
   }
@@ -405,7 +418,7 @@
     updateMvpProfileLink();
     ['homeQ1','homeQ2','homeQ3','homeQ4','awayQ1','awayQ2','awayQ3','awayQ4'].forEach(function(qf) {
       var el = document.getElementById('qs-' + qf);
-      if (el && game[qf]) el.value = game[qf];
+      if (el) el.value = game[qf] ? game[qf] : '';
     });
     updateQuarterTotals();
     renderBoxScore(); submitBtn.hidden = true; updateBtn.hidden = false; hideMessage();
@@ -481,7 +494,7 @@
         hc.textContent = p.teamName + ' (' + I18n.t(p.side === 'home' ? 'admin.homeTeamPlayers' : 'admin.awayTeamPlayers') + ')';
         hr.appendChild(hc); boxscoreBody.appendChild(hr);
       }
-      var tr = document.createElement('tr'); tr.dataset.playerIndex = idx; tr.dataset.playerId = p.id;
+      var tr = document.createElement('tr'); tr.dataset.playerIndex = idx; tr.dataset.playerId = p.id; tr.dataset.side = p.side;
       var nc = document.createElement('td'); nc.className = 'admin-player-name';
       nc.textContent = '#' + (p.number != null && p.number !== '' ? p.number : '?') + ' ' + p.name; tr.appendChild(nc);
       STAT_FIELDS.forEach(function (f) {
@@ -675,7 +688,10 @@
     autoSelectMvp();
   }
 
+  var swipeBound = false;
   function setupSwipe() {
+    if (swipeBound) return;
+    swipeBound = true;
     var startX = 0;
     mobileWrapper.addEventListener('touchstart', function(e){ startX = e.touches[0].clientX; }, {passive:true});
     mobileWrapper.addEventListener('touchend', function(e){
@@ -809,6 +825,15 @@
   function hideBoxScore() {
     desktopWrapper.hidden = true; mobileWrapper.hidden = true; actionsEl.hidden = true; swipeHint.hidden = true;
     quarterSection.hidden = true; attendanceSection.hidden = true;
+    submitBtn.disabled = false;
+    updateBtn.disabled = false;
+    ['homeQ1','homeQ2','homeQ3','homeQ4','awayQ1','awayQ2','awayQ3','awayQ4','homeTotal','awayTotal'].forEach(function(qf) {
+      var el = document.getElementById('qs-' + qf);
+      if (el) el.value = '';
+    });
+    boxscoreBody.innerHTML = '';
+    mobileWrapper.innerHTML = '';
+    document.body.classList.remove('live-entry-active');
     var mvpSection = document.getElementById('mvp-section');
     if (mvpSection) mvpSection.hidden = true;
     var profileBox = document.getElementById('mvp-profile-box');
@@ -1066,7 +1091,7 @@
       var freshRoster = allRosterPlayers.filter(function(p) { return p.isGuest; });
       freshRoster.forEach(function(p) { seen[p.id] = true; });
       var mapSide = function(arr, teamId, teamName, side) {
-        return (arr || []).filter(function(p) { return p.teamId === teamId; })
+        return (arr || []).filter(function(p) { return String(p.teamId) === String(teamId); })
           .map(function(p) { return Object.assign({}, p, { teamId: teamId, teamName: teamName, side: side, profileNumber: p.number != null && p.number !== '' ? String(p.number) : '' }); });
       };
       var hp = mapSide(results[0], homeId, currentGame.homeTeamName || homeId, 'home').map(function(player) {
@@ -1149,6 +1174,14 @@
     setPendingSubmitState();
 
     // Persist to the team's player roster immediately
+    var guestSettled = false;
+    function settleGuestCreation() {
+      if (guestSettled) return;
+      guestSettled = true;
+      pendingGuestCreations = Math.max(0, pendingGuestCreations - 1);
+      setPendingSubmitState();
+      if (addBtn) addBtn.disabled = false;
+    }
     API.post('createPlayer', { teamId: teamId, name: name, number: number })
       .then(function (res) {
         var realId = (res && res.playerId) ? res.playerId : tempId;
@@ -1161,16 +1194,16 @@
         renderBoxScore();
         populateMvpSelect();
         showMessage('臨時球員已加入並同步更新名單', 'success');
+        settleGuestCreation();
         persistRosterSelection();
       })
       .catch(function () {
         guestSyncNeedsReload = true;
         showMessage('臨時球員同步結果未能確認。請按「重新載入名單」確認球員後才可提交 Box Score。', 'error');
+        settleGuestCreation();
       })
       .finally(function () {
-        pendingGuestCreations--;
-        setPendingSubmitState();
-        if (addBtn) addBtn.disabled = false;
+        settleGuestCreation();
       });
 
     _insertPlayer(guest);

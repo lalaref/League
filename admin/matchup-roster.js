@@ -49,13 +49,16 @@
     } catch (error) { /* ignore storage errors */ }
   }
 
-  function renderTeam(side, players, selectedIds) {
+  function renderTeam(side, players, selectedIds, numberOverrides) {
     var isHome = side === 'home';
     var name = isHome ? (game.homeTeamName || game.homeTeamId) : (game.awayTeamName || game.awayTeamId);
     var selected = {};
+    var overrides = numberOverrides || {};
     (selectedIds || []).forEach(function (id) { selected[String(id)] = true; });
     var list = players.map(function (player) {
-      var number = player.number !== undefined && player.number !== null && player.number !== '' ? player.number : '?';
+      var override = overrides[String(player.id)];
+      var rawNumber = override || player.number;
+      var number = rawNumber !== undefined && rawNumber !== null && rawNumber !== '' ? rawNumber : '?';
       return '<label class="matchup-player"><input class="matchup-player-checkbox" type="checkbox" data-side="' + side + '" value="' + escapeHtml(player.id) + '"' + (selected[String(player.id)] ? ' checked' : '') + '><span>#' + escapeHtml(number) + ' ' + escapeHtml(player.name || '未命名球員') + '</span></label>';
     }).join('');
     return '<section class="matchup-team matchup-team--' + side + '"><h2>' + (isHome ? '主隊：' : '客隊：') + escapeHtml(name) + '</h2><div class="matchup-player-list">' + (list || '<p class="matchup-empty">此隊暫未有可選球員。</p>') + '</div></section>';
@@ -123,8 +126,9 @@
         playersBySide.home = (rosters[0] || []).filter(function (player) { return String(player.teamId) === String(game.homeTeamId); });
         playersBySide.away = (rosters[1] || []).filter(function (player) { return String(player.teamId) === String(game.awayTeamId); });
         var date = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : game.date;
-        detailEl.textContent = date + (game.time ? ' · ' + game.time : '') + '｜' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
-        teamsEl.innerHTML = renderTeam('home', playersBySide.home, saved.homePlayerIds) + renderTeam('away', playersBySide.away, saved.awayPlayerIds);
+        var time = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
+        detailEl.textContent = date + (time ? ' · ' + time : '') + '｜' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
+        teamsEl.innerHTML = renderTeam('home', playersBySide.home, saved.homePlayerIds, saved.homeJerseyNumberOverrides) + renderTeam('away', playersBySide.away, saved.awayPlayerIds, saved.awayJerseyNumberOverrides);
         hasUnsavedChanges = false;
         hasSavedRoster = !!(saved.homePlayerIds && saved.homePlayerIds.length && saved.awayPlayerIds && saved.awayPlayerIds.length);
         setBusy(false);
