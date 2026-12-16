@@ -267,27 +267,23 @@ window.StaffSchedule = (function () {
     if (!game || !assignPanel) return;
     assigningGame = game;
     var existing = byGameId[String(game.id)] || [];
-    if (existing.length > 0) {
-      assigningSlots = existing.map(function (row) {
-        var st = staffList.find(function (c) { return String(c.id) === String(row.staffId); });
-        var resolvedRate = (row.hourlyRate !== undefined && row.hourlyRate !== '' && row.hourlyRate !== null)
-          ? Number(row.hourlyRate)
-          : (st ? Number(st.hourlyRate || 0) : '');
-        return {
-          role: row.role || 'referee',
-          staffId: String(row.staffId || ''),
-          hours: row.hours !== undefined && row.hours !== '' ? Number(row.hours) : 2,
-          hourlyRate: resolvedRate
-        };
-      });
-    } else {
-      assigningSlots = defaultSlots();
-    }
+    assigningSlots = existing.map(function (row) {
+      var st = staffList.find(function (c) { return String(c.id) === String(row.staffId); });
+      var resolvedRate = (row.hourlyRate !== undefined && row.hourlyRate !== '' && row.hourlyRate !== null)
+        ? Number(row.hourlyRate)
+        : (st ? Number(st.hourlyRate || 0) : 0);
+      return {
+        role: row.role || 'referee',
+        staffId: String(row.staffId || ''),
+        hours: row.hours !== undefined && row.hours !== '' ? Number(row.hours) : 2,
+        hourlyRate: resolvedRate
+      };
+    });
 
     var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '未排期');
     var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
     assignTitle.textContent = '指派工作人員：' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
-    assignMeta.textContent = dateText + (timeText ? ' · ' + timeText : '') + (game.venue ? ' · ' + game.venue : '') + '（預設 2 小時，選擇人員後自動帶入註冊時薪；可按 ✕ 移除欄位）';
+    assignMeta.textContent = dateText + (timeText ? ' · ' + timeText : '') + (game.venue ? ' · ' + game.venue : '') + '（直接勾選人員即可指派，預設 2 小時並自動帶入註冊時薪）';
 
     rosterPanel.hidden = true;
     feePanel.hidden = true;
@@ -296,42 +292,67 @@ window.StaffSchedule = (function () {
     assignPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  function findSlot(role, staffId) {
+    for (var i = 0; i < assigningSlots.length; i++) {
+      if (assigningSlots[i].role === role && String(assigningSlots[i].staffId) === String(staffId)) {
+        return assigningSlots[i];
+      }
+    }
+    return null;
+  }
+
   function renderAssignSlots() {
     if (!assignSlotsEl) return;
-    if (!assigningSlots.length) {
-      assignSlotsEl.innerHTML = '<div class="text-muted" style="padding:12px 0;">未有指派欄位，請按下方按鈕新增球證、記錄台或攝影師。</div>';
-      updateAssignSummary();
-      return;
-    }
+    var groups = [
+      { role: 'referee', title: '👮 球證 (Referee)', hint: '建議 2 位' },
+      { role: 'table', title: '📋 記錄台 (Table)', hint: '建議 1–2 位' },
+      { role: 'camera', title: '🎥 攝影師 (Camera Man)', hint: '選填' }
+    ];
 
-    var roleCounters = { referee: 0, table: 0, camera: 0 };
-    assignSlotsEl.innerHTML = assigningSlots.map(function (slot, idx) {
-      roleCounters[slot.role] = (roleCounters[slot.role] || 0) + 1;
-      var slotLabel = (ROLE_LABELS[slot.role] || slot.role) + ' ' + roleCounters[slot.role];
-      var candidates = eligibleStaffForRole(slot.role);
-      // Include currently assigned staff even if deactivated
-      if (slot.staffId && !candidates.some(function (c) { return String(c.id) === String(slot.staffId); })) {
-        var found = staffList.find(function (c) { return String(c.id) === String(slot.staffId); });
-        if (found) candidates = candidates.concat([found]);
-      }
-      var optionsHtml = '<option value="">-- 未指派 --</option>' + candidates.map(function (c) {
-        var sel = String(c.id) === String(slot.staffId) ? ' selected' : '';
-        return '<option value="' + esc(c.id) + '"' + sel + '>' + esc(c.name) + ' (' + fmtMoney(c.hourlyRate) + '/hr)</option>';
-      }).join('');
+    assignSlotsEl.innerHTML = groups.map(function (grp) {
+      var candidates = eligibleStaffForRole(grp.role).slice();
+      // Include deactivated staff if already assigned to this role on this game
+      assigningSlots.forEach(function (slot) {
+        if (slot.role !== grp.role || !slot.staffId) return;
+        if (!candidates.some(function (c) { return String(c.id) === String(slot.staffId); })) {
+          var found = staffList.find(function (c) { return String(c.id) === String(slot.staffId); });
+          if (found) candidates.push(found);
+        }
+      });
 
-      var h = Number(slot.hours) || 0;
-      var r = Number(slot.hourlyRate) || 0;
-      var sub = slot.staffId ? (h * r) : 0;
+      var selectedCount = assigningSlots.filter(function (s) { return s.role === grp.role && s.staffId; }).length;
+      var bodyHtml = candidates.length
+        ? '<div class="staff-picker-grid">' + candidates.map(function (c) {
+            var slot = findSlot(grp.role, c.id);
+            var checked = !!slot;
+            var hours = checked ? slot.hours : 2;
+            var rate = checked ? slot.hourlyRate : Number(c.hourlyRate || 0);
+            var sub = checked ? ((Number(hours) || 0) * (Number(rate) || 0)) : 0;
+            var keyAttr = 'data-role="' + esc(grp.role) + '" data-staff-id="' + esc(c.id) + '"';
+            return '<div class="staff-pick-card' + (checked ? ' is-selected' : '') + '">' +
+              '<label class="staff-pick-toggle">' +
+                '<input type="checkbox" class="staff-pick-check" ' + keyAttr + (checked ? ' checked' : '') + '>' +
+                '<span>' + esc(c.name) + '</span>' +
+                '<span class="staff-pick-rate-hint">' + fmtMoney(c.hourlyRate) + '/hr</span>' +
+              '</label>' +
+              (checked
+                ? '<div class="staff-pick-controls">' +
+                    '<label class="staff-slot-num"><span>時數</span><input type="number" class="admin-input staff-slot-hours" ' + keyAttr + ' min="0" step="0.5" value="' + esc(hours) + '"></label>' +
+                    '<label class="staff-slot-num"><span>時薪 HK$</span><input type="number" class="admin-input staff-slot-rate" ' + keyAttr + ' min="0" step="10" value="' + esc(rate) + '"></label>' +
+                    '<span class="staff-slot-sub" data-sub-key="' + esc(grp.role + ':' + c.id) + '">' + fmtMoney(sub) + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline staff-slot-wa" ' + keyAttr + ' title="WhatsApp 通知此人員">📱</button>' +
+                  '</div>'
+                : '') +
+            '</div>';
+          }).join('') + '</div>'
+        : '<div class="text-muted" style="font-size:13px;padding:6px 0;">尚未建立此職位工作人員（請先按上方「👮 工作人員及時薪」新增）。</div>';
 
-      var waDisabled = slot.staffId ? '' : ' disabled';
-      return '<div class="staff-slot-row" data-idx="' + idx + '">' +
-        '<span class="staff-role-pill staff-role-pill--' + esc(slot.role) + '">' + esc(slotLabel) + '</span>' +
-        '<select class="admin-select staff-slot-select" data-idx="' + idx + '">' + optionsHtml + '</select>' +
-        '<label class="staff-slot-num"><span>時數</span><input type="number" class="admin-input staff-slot-hours" data-idx="' + idx + '" min="0" step="0.5" value="' + esc(slot.hours) + '"></label>' +
-        '<label class="staff-slot-num"><span>時薪 HK$</span><input type="number" class="admin-input staff-slot-rate" data-idx="' + idx + '" min="0" step="10" value="' + esc(slot.hourlyRate) + '" placeholder="自動帶入"></label>' +
-        '<span class="staff-slot-sub" data-sub-idx="' + idx + '">' + fmtMoney(sub) + '</span>' +
-        '<button type="button" class="btn btn-sm btn-outline staff-slot-wa" data-idx="' + idx + '" title="WhatsApp 通知此人員"' + waDisabled + '>📱</button>' +
-        '<button type="button" class="btn btn-sm btn-outline staff-slot-remove" data-idx="' + idx + '" title="移除此欄位">✕</button>' +
+      return '<div class="staff-picker-group">' +
+        '<div class="staff-picker-group-head">' +
+          '<span>' + grp.title + ' <span class="staff-role-pill staff-role-pill--' + grp.role + '">已選 ' + selectedCount + ' 位</span></span>' +
+          '<span class="text-muted" style="font-size:12px;font-weight:600;">' + grp.hint + '</span>' +
+        '</div>' +
+        bodyHtml +
       '</div>';
     }).join('');
 
@@ -341,11 +362,11 @@ window.StaffSchedule = (function () {
   function updateAssignSummary() {
     var total = 0;
     var selectedIds = [];
-    assigningSlots.forEach(function (slot, idx) {
+    assigningSlots.forEach(function (slot) {
       var sub = slot.staffId ? ((Number(slot.hours) || 0) * (Number(slot.hourlyRate) || 0)) : 0;
       total += sub;
       if (slot.staffId) selectedIds.push(String(slot.staffId));
-      var subEl = assignSlotsEl && assignSlotsEl.querySelector('[data-sub-idx="' + idx + '"]');
+      var subEl = assignSlotsEl && assignSlotsEl.querySelector('[data-sub-key="' + slot.role + ':' + slot.staffId + '"]');
       if (subEl) subEl.textContent = fmtMoney(sub);
     });
     if (assignTotalEl) assignTotalEl.textContent = fmtMoney(total);
@@ -729,56 +750,48 @@ window.StaffSchedule = (function () {
 
     if (assignSlotsEl) {
       assignSlotsEl.addEventListener('change', function (e) {
-        var idx = Number(e.target.dataset.idx);
-        if (isNaN(idx) || !assigningSlots[idx]) return;
-        if (e.target.classList.contains('staff-slot-select')) {
-          var sid = e.target.value;
-          assigningSlots[idx].staffId = sid;
-          var st = staffList.find(function (c) { return String(c.id) === String(sid); });
-          var rateInput = assignSlotsEl.querySelector('.staff-slot-rate[data-idx="' + idx + '"]');
-          var waBtn = assignSlotsEl.querySelector('.staff-slot-wa[data-idx="' + idx + '"]');
-          if (st) {
-            assigningSlots[idx].hourlyRate = Number(st.hourlyRate || 0);
-            if (rateInput) rateInput.value = assigningSlots[idx].hourlyRate;
-            if (waBtn) waBtn.disabled = false;
-          } else {
-            assigningSlots[idx].hourlyRate = '';
-            if (rateInput) rateInput.value = '';
-            if (waBtn) waBtn.disabled = true;
+        if (!e.target.classList.contains('staff-pick-check')) return;
+        var role = e.target.dataset.role;
+        var sid = String(e.target.dataset.staffId || '');
+        if (!role || !sid) return;
+        if (e.target.checked) {
+          if (!findSlot(role, sid)) {
+            var st = staffList.find(function (c) { return String(c.id) === sid; });
+            assigningSlots.push({
+              role: role,
+              staffId: sid,
+              hours: 2,
+              hourlyRate: st ? Number(st.hourlyRate || 0) : 0
+            });
           }
-          updateAssignSummary();
+        } else {
+          assigningSlots = assigningSlots.filter(function (s) {
+            return !(s.role === role && String(s.staffId) === sid);
+          });
         }
+        renderAssignSlots();
       });
       assignSlotsEl.addEventListener('input', function (e) {
-        var idx = Number(e.target.dataset.idx);
-        if (isNaN(idx) || !assigningSlots[idx]) return;
+        var role = e.target.dataset.role;
+        var sid = String(e.target.dataset.staffId || '');
+        var slot = findSlot(role, sid);
+        if (!slot) return;
         if (e.target.classList.contains('staff-slot-hours')) {
-          assigningSlots[idx].hours = e.target.value;
+          slot.hours = e.target.value;
           updateAssignSummary();
         } else if (e.target.classList.contains('staff-slot-rate')) {
-          assigningSlots[idx].hourlyRate = e.target.value;
+          slot.hourlyRate = e.target.value;
           updateAssignSummary();
         }
       });
       assignSlotsEl.addEventListener('click', function (e) {
         var waBtn = e.target.closest('.staff-slot-wa');
-        if (waBtn) {
-          var waIdx = Number(waBtn.dataset.idx);
-          if (!isNaN(waIdx) && assigningSlots[waIdx]) notifySingleStaff(assigningSlots[waIdx]);
-          return;
-        }
-        var rmBtn = e.target.closest('.staff-slot-remove');
-        if (!rmBtn) return;
-        var idx = Number(rmBtn.dataset.idx);
-        if (isNaN(idx)) return;
-        assigningSlots.splice(idx, 1);
-        renderAssignSlots();
+        if (!waBtn) return;
+        var slot = findSlot(waBtn.dataset.role, waBtn.dataset.staffId);
+        if (slot) notifySingleStaff(slot);
       });
     }
 
-    if (btnAddRef) btnAddRef.addEventListener('click', function () { assigningSlots.push({ role: 'referee', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
-    if (btnAddTable) btnAddTable.addEventListener('click', function () { assigningSlots.push({ role: 'table', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
-    if (btnAddCam) btnAddCam.addEventListener('click', function () { assigningSlots.push({ role: 'camera', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
     if (btnSaveAssign) btnSaveAssign.addEventListener('click', saveAssign);
     if (btnCancelAssign) btnCancelAssign.addEventListener('click', function () { assignPanel.hidden = true; assigningGame = null; });
     var btnWaCrew = document.getElementById('btn-wa-notify-crew');
