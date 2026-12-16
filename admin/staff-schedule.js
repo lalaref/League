@@ -28,12 +28,15 @@ window.StaffSchedule = (function () {
   var assigningDayGames = [];
   var assigningSlots = [];
   var seasonsList = [];
+  var currentSeasonGames = [];
+  var unassignedDaysMap = {};
   var onAssignmentsChanged = null;
   var initialized = false;
 
   // DOM refs
   var btnStaffRoster, btnMonthlyFees;
   var rosterPanel, assignPanel, feePanel;
+  var unassignedSelect, unassignedCountEl, btnQuickAssignDate;
   var msgEl;
 
   // Roster DOM
@@ -121,6 +124,7 @@ window.StaffSchedule = (function () {
       allGameStaff = Array.isArray(results[1]) ? results[1] : [];
       rebuildByGameId();
       renderStaffTable();
+      renderUnassignedDropdown();
       if (feePanel && !feePanel.hidden) renderMonthlyFees();
       if (typeof onAssignmentsChanged === 'function') onAssignmentsChanged();
     });
@@ -669,6 +673,88 @@ window.StaffSchedule = (function () {
     }
   }
 
+  function renderUnassignedDropdown() {
+    if (!unassignedSelect) return;
+    unassignedDaysMap = {};
+    var gamesByYmd = {};
+    (currentSeasonGames || []).forEach(function (g) {
+      if (!g || g.status === 'cancelled' || g.status === 'completed') return;
+      var ymd = normalizeYmd(g.date);
+      if (!ymd) return;
+      if (!gamesByYmd[ymd]) gamesByYmd[ymd] = [];
+      gamesByYmd[ymd].push(g);
+    });
+
+    var unassignedDates = Object.keys(gamesByYmd).filter(function (ymd) {
+      if (byDate[ymd] && byDate[ymd].length > 0) return false;
+      var dayGames = gamesByYmd[ymd];
+      var hasLegacy = dayGames.some(function (g) { return byGameId[String(g.id)] && byGameId[String(g.id)].length > 0; });
+      return !hasLegacy;
+    }).sort();
+
+    if (unassignedCountEl) {
+      unassignedCountEl.textContent = unassignedDates.length ? ('（' + unassignedDates.length + ' 日）') : '（已全部指派 ✓）';
+    }
+
+    if (!unassignedDates.length) {
+      unassignedSelect.innerHTML = '<option value="">🎉 本賽季所有已排期比賽日均已指派工作人員</option>';
+      unassignedSelect.disabled = true;
+      if (btnQuickAssignDate) btnQuickAssignDate.disabled = true;
+      return;
+    }
+
+    unassignedSelect.disabled = false;
+    var options = ['<option value="">-- 選擇未指派的比賽日直接指派 --</option>'];
+    unassignedDates.forEach(function (ymd) {
+      var list = gamesByYmd[ymd].slice().sort(function (a, b) {
+        return String(a.time || '').localeCompare(String(b.time || ''));
+      });
+      unassignedDaysMap[ymd] = list;
+      var dateLabel = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(ymd) : ymd;
+      var summary = list.map(function (g) {
+        var t = g.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(g.time) : g.time) : '';
+        return (t ? t + ' ' : '') + (g.homeTeamName || g.homeTeamId) + ' vs ' + (g.awayTeamName || g.awayTeamId);
+      }).join('；');
+      var venues = [];
+      list.forEach(function (g) { if (g.venue && venues.indexOf(g.venue) === -1) venues.push(g.venue); });
+      var label = dateLabel + '（' + list.length + '場' + (venues.length ? ' · ' + venues.join('/') : '') + '）｜' + summary;
+      options.push('<option value="' + esc(ymd) + '">' + esc(label) + '</option>');
+    });
+    unassignedSelect.innerHTML = options.join('');
+    if (btnQuickAssignDate) btnQuickAssignDate.disabled = !unassignedSelect.value;
+  }
+
+  function setSeasonGames(games) {
+    currentSeasonGames = Array.isArray(games) ? games : [];
+    renderUnassignedDropdown();
+  }
+
+  function sendGameReminderWhatsApp(game, homeJersey, awayJersey, gameTypeLabel) {
+    if (!game) return;
+    var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '待定');
+    var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '待定';
+    var venueText = game.venue || '待定';
+    var homeName = game.homeTeamName || game.homeTeamId || '主隊';
+    var awayName = game.awayTeamName || game.awayTeamId || '客隊';
+    var lines = [
+      '🏀【ALL-IN 賽事提醒】',
+      '📅 日期：' + dateText,
+      '⏰ 時間：' + timeText,
+      '📍 場地：' + venueText,
+      '🏀 對陣：' + homeName + ' vs ' + awayName
+    ];
+    if (gameTypeLabel) lines.push('📋 賽事：' + gameTypeLabel);
+    if (homeJersey || awayJersey) {
+      lines.push('👕 球衣：' + homeName + '（' + (homeJersey || '待定') + '）vs ' + awayName + '（' + (awayJersey || '待定') + '）');
+    }
+    lines.push('');
+    lines.push('請兩隊球員提早 15 分鐘到達場地熱身及簽到，謝謝！');
+    if (game.id) {
+      lines.push('🔗 賽事頁面：https://www.aiblhk.com/game.html?id=' + encodeURIComponent(game.id));
+    }
+    openWhatsAppUrl('', lines.join('\n'));
+  }
+
   // --- Badge HTML for Games Table ---
   function renderGameBadgesHtml(gameId, gameDate) {
     var ymd = normalizeYmd(gameDate);
@@ -708,6 +794,9 @@ window.StaffSchedule = (function () {
     rosterPanel = document.getElementById('staff-roster-panel');
     assignPanel = document.getElementById('game-staff-panel');
     feePanel = document.getElementById('monthly-fee-panel');
+    unassignedSelect = document.getElementById('unassigned-dates-select');
+    unassignedCountEl = document.getElementById('unassigned-dates-count');
+    btnQuickAssignDate = document.getElementById('btn-quick-assign-date');
 
     staffFormTitle = document.getElementById('staff-form-title');
     staffNameIn = document.getElementById('staff-name');
@@ -745,6 +834,24 @@ window.StaffSchedule = (function () {
     feeTbody = document.getElementById('monthly-fee-tbody');
 
     if (feeMonthIn && !feeMonthIn.value) feeMonthIn.value = currentMonthYmd();
+
+    if (unassignedSelect) {
+      unassignedSelect.addEventListener('change', function () {
+        var ymd = unassignedSelect.value;
+        if (btnQuickAssignDate) btnQuickAssignDate.disabled = !ymd;
+        if (ymd && unassignedDaysMap[ymd] && unassignedDaysMap[ymd].length) {
+          openAssign(unassignedDaysMap[ymd][0], currentSeasonGames);
+        }
+      });
+    }
+    if (btnQuickAssignDate) {
+      btnQuickAssignDate.addEventListener('click', function () {
+        var ymd = unassignedSelect ? unassignedSelect.value : '';
+        if (ymd && unassignedDaysMap[ymd] && unassignedDaysMap[ymd].length) {
+          openAssign(unassignedDaysMap[ymd][0], currentSeasonGames);
+        }
+      });
+    }
 
     if (btnStaffRoster) {
       btnStaffRoster.addEventListener('click', function () {
@@ -886,8 +993,10 @@ window.StaffSchedule = (function () {
   return {
     init: init,
     setSeasons: setSeasons,
+    setSeasonGames: setSeasonGames,
     openAssign: openAssign,
     renderGameBadgesHtml: renderGameBadgesHtml,
+    sendGameReminderWhatsApp: sendGameReminderWhatsApp,
     reload: loadAllData
   };
 })();

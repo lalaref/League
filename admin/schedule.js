@@ -162,7 +162,7 @@
 
   function loadSeasons() {
     if (window.StaffSchedule && typeof StaffSchedule.init === 'function') {
-      StaffSchedule.init({ onAssignmentsChanged: function () { renderGames(currentGames); } });
+      StaffSchedule.init({ onAssignmentsChanged: function () { renderGamesTable(lastRenderedGames); } });
     }
     API.getSeasons().then(function (seasonList) {
       seasons = seasonList || [];
@@ -496,6 +496,9 @@
 
   function renderGamesTable(games) {
     lastRenderedGames = games || [];
+    if (window.StaffSchedule && typeof StaffSchedule.setSeasonGames === 'function') {
+      StaffSchedule.setSeasonGames(lastRenderedGames);
+    }
     gamesBody.innerHTML = '';
     var filteredGames = lastRenderedGames.filter(gameMatchesAdminFilter);
     var sortedGames = filteredGames.slice().sort(function (a, b) {
@@ -550,7 +553,7 @@
             statusBadge + '</td>' +
           '<td>' + esc(formatGameType(g)) + '</td>' +
           '<td>' + staffHtml + '</td>' +
-          '<td style="white-space:nowrap"><button class="btn btn-sm btn-outline btn-edit-game">' + I18n.t('admin.edit') + '</button> <button class="btn btn-sm btn-outline btn-assign-staff">指派</button>' + cancelBtnHtml + deleteBtnHtml + '</td>';
+          '<td style="white-space:nowrap"><button class="btn btn-sm btn-outline btn-edit-game">' + I18n.t('admin.edit') + '</button> <button class="btn btn-sm btn-outline btn-assign-staff">指派</button> <button class="btn btn-sm btn-outline btn-remind-game" title="WhatsApp 賽事提醒">📱 提醒</button>' + cancelBtnHtml + deleteBtnHtml + '</td>';
 
         // Bind jersey color input events
         tr.querySelectorAll('.jersey-input').forEach(function (inp) {
@@ -571,7 +574,13 @@
         tr.querySelector('.btn-edit-game').addEventListener('click', function () { showEditForm(g); });
         var assignEl = tr.querySelector('.btn-assign-staff');
         if (assignEl && window.StaffSchedule && typeof StaffSchedule.openAssign === 'function') {
-          assignEl.addEventListener('click', function () { StaffSchedule.openAssign(g, currentGames); });
+          assignEl.addEventListener('click', function () { StaffSchedule.openAssign(g, lastRenderedGames); });
+        }
+        var remindEl = tr.querySelector('.btn-remind-game');
+        if (remindEl && window.StaffSchedule && typeof StaffSchedule.sendGameReminderWhatsApp === 'function') {
+          remindEl.addEventListener('click', function () {
+            StaffSchedule.sendGameReminderWhatsApp(g, homeJersey, awayJersey, formatGameType(g));
+          });
         }
         var cancelEl = tr.querySelector('.btn-cancel-game');
         if (cancelEl) {
