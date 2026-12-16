@@ -243,15 +243,20 @@
   }
 
   function getSummarySeasons(seasons, fallbackSeason) {
-    var selected = [];
-    (seasons || []).forEach(function (season) {
-      if (season && season.id && String(season.status || '').toLowerCase() === 'active') selected.push(season);
+    // Row 1 (全季數據一覽) shows only the current primary season (Season 3)
+    var s3 = (seasons || []).find(function (season) {
+      return season && season.id && isSeasonThree(season);
     });
-    if (selected.length === 0 && fallbackSeason) selected.push(fallbackSeason);
-    selected.sort(function (a, b) {
-      return getSeasonSortNumber(a) - getSeasonSortNumber(b);
+    if (s3) return [s3];
+    if (fallbackSeason && fallbackSeason.id) return [fallbackSeason];
+    var active = (seasons || []).filter(function (season) {
+      return season && season.id && String(season.status || '').toLowerCase() === 'active';
     });
-    return selected;
+    if (active.length) {
+      active.sort(function (a, b) { return getSeasonSortNumber(b) - getSeasonSortNumber(a); });
+      return [active[0]];
+    }
+    return [];
   }
 
   function formatSeasonRange(seasons) {
