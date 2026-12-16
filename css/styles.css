@@ -3636,16 +3636,16 @@ img {
 
 /* --- Standings Top 4 Champion Bracket Qualification Highlight --- */
 .data-table tbody tr.standing-row--top4 td {
-    background-color: rgba(22, 163, 74, 0.08);
+    background-color: #ecfdf5 !important;
 }
 .data-table tbody tr.standing-row--top4 td:first-child {
-    box-shadow: inset 3px 0 0 #16a34a;
+    box-shadow: inset 4px 0 0 #16a34a !important;
 }
 .data-table tbody tr.standing-row--top4:hover td {
-    background-color: rgba(22, 163, 74, 0.14);
+    background-color: #d1fae5 !important;
 }
 .data-table tbody tr.standing-row--cutoff td {
-    border-bottom: 2px dashed rgba(22, 163, 74, 0.55);
+    border-bottom: 2px dashed #16a34a !important;
 }
 .standing-rank-badge {
     display: inline-flex;
@@ -3661,5 +3661,5 @@ img {
 }
 .standing-rank-badge--top4 {
     background: linear-gradient(135deg, #16a34a, #15803d);
-    color: #fff;
+    color: #fff !important;
 }
