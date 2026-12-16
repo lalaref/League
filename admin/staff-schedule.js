@@ -173,12 +173,94 @@ window.StaffSchedule = (function () {
 
   function defaultSlots() {
     return [
-      { role: 'referee', staffId: '', hours: 1, hourlyRate: '' },
-      { role: 'referee', staffId: '', hours: 1, hourlyRate: '' },
-      { role: 'table', staffId: '', hours: 1, hourlyRate: '' },
-      { role: 'table', staffId: '', hours: 1, hourlyRate: '' },
-      { role: 'camera', staffId: '', hours: 1, hourlyRate: '' }
+      { role: 'referee', staffId: '', hours: 2, hourlyRate: '' },
+      { role: 'referee', staffId: '', hours: 2, hourlyRate: '' },
+      { role: 'table', staffId: '', hours: 2, hourlyRate: '' },
+      { role: 'table', staffId: '', hours: 2, hourlyRate: '' },
+      { role: 'camera', staffId: '', hours: 2, hourlyRate: '' }
     ];
+  }
+
+  function normalizeHkPhone(raw) {
+    var digits = String(raw || '').replace(/\D+/g, '');
+    if (!digits) return '';
+    if (digits.length === 8) return '852' + digits;
+    return digits;
+  }
+
+  function openWhatsAppUrl(phone, text) {
+    var cleaned = normalizeHkPhone(phone);
+    var url = cleaned
+      ? 'https://api.whatsapp.com/send?phone=' + encodeURIComponent(cleaned) + '&text=' + encodeURIComponent(text)
+      : 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).catch(function () {});
+    }
+    window.open(url, '_blank');
+  }
+
+  function formatGameMetaForMessage(game) {
+    var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '待定');
+    var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '待定';
+    var venueText = game.venue || '待定';
+    var matchup = (game.homeTeamName || game.homeTeamId || '主隊') + ' vs ' + (game.awayTeamName || game.awayTeamId || '客隊');
+    return { dateText: dateText, timeText: timeText, venueText: venueText, matchup: matchup };
+  }
+
+  function notifySingleStaff(slot) {
+    if (!assigningGame || !slot || !slot.staffId) {
+      showMsg('請先選擇工作人員再發送 WhatsApp 通知', 'error');
+      return;
+    }
+    var st = staffList.find(function (c) { return String(c.id) === String(slot.staffId); }) || {};
+    var meta = formatGameMetaForMessage(assigningGame);
+    var hours = Number(slot.hours) || 0;
+    var rate = slot.hourlyRate !== '' && slot.hourlyRate !== null ? Number(slot.hourlyRate) : Number(st.hourlyRate || 0);
+    var fee = Math.round(hours * rate * 100) / 100;
+    var lines = [
+      '🏀【ALL-IN 工作人員更表通知】',
+      '你好 ' + (st.name || '工作人員') + '，你已被指派以下賽事：',
+      '📅 日期：' + meta.dateText,
+      '⏰ 時間：' + meta.timeText,
+      '📍 場地：' + meta.venueText,
+      '🏀 對陣：' + meta.matchup,
+      '👮 職位：' + (ROLE_LABELS[slot.role] || slot.role),
+      '⏱️ 時數：' + hours + ' 小時',
+      '💰 費用：' + fmtMoney(fee) + '（' + fmtMoney(rate) + '/hr）',
+      '',
+      '請準時到達場地，謝謝！'
+    ];
+    openWhatsAppUrl(st.phone || '', lines.join('\n'));
+  }
+
+  function notifyGameCrewWhatsApp() {
+    if (!assigningGame) return;
+    var assigned = assigningSlots.filter(function (s) { return !!s.staffId; });
+    if (!assigned.length) {
+      showMsg('請先至少指派一位工作人員', 'error');
+      return;
+    }
+    var meta = formatGameMetaForMessage(assigningGame);
+    var lines = [
+      '🏀【ALL-IN 賽事工作人員安排】',
+      '📅 日期：' + meta.dateText,
+      '⏰ 時間：' + meta.timeText,
+      '📍 場地：' + meta.venueText,
+      '🏀 對陣：' + meta.matchup,
+      ''
+    ];
+    ['referee', 'table', 'camera'].forEach(function (role) {
+      var list = assigned.filter(function (s) { return s.role === role; });
+      if (!list.length) return;
+      var names = list.map(function (s) {
+        var st = staffList.find(function (c) { return String(c.id) === String(s.staffId); }) || {};
+        return (st.name || s.staffId) + ' (' + (Number(s.hours) || 0) + 'hr)';
+      });
+      lines.push((ROLE_LABELS[role] || role) + '：' + names.join('、'));
+    });
+    lines.push('');
+    lines.push('請各位工作人員準時到達場地，辛苦了！');
+    openWhatsAppUrl('', lines.join('\n'));
   }
 
   function openAssign(game) {
@@ -187,11 +269,15 @@ window.StaffSchedule = (function () {
     var existing = byGameId[String(game.id)] || [];
     if (existing.length > 0) {
       assigningSlots = existing.map(function (row) {
+        var st = staffList.find(function (c) { return String(c.id) === String(row.staffId); });
+        var resolvedRate = (row.hourlyRate !== undefined && row.hourlyRate !== '' && row.hourlyRate !== null)
+          ? Number(row.hourlyRate)
+          : (st ? Number(st.hourlyRate || 0) : '');
         return {
           role: row.role || 'referee',
           staffId: String(row.staffId || ''),
-          hours: row.hours !== undefined && row.hours !== '' ? Number(row.hours) : 1,
-          hourlyRate: row.hourlyRate !== undefined && row.hourlyRate !== '' ? Number(row.hourlyRate) : ''
+          hours: row.hours !== undefined && row.hours !== '' ? Number(row.hours) : 2,
+          hourlyRate: resolvedRate
         };
       });
     } else {
@@ -201,7 +287,7 @@ window.StaffSchedule = (function () {
     var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '未排期');
     var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
     assignTitle.textContent = '指派工作人員：' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
-    assignMeta.textContent = dateText + (timeText ? ' · ' + timeText : '') + (game.venue ? ' · ' + game.venue : '') + '（預設 1 小時，可按 ✕ 移除記錄台或攝影師，或新增人手）';
+    assignMeta.textContent = dateText + (timeText ? ' · ' + timeText : '') + (game.venue ? ' · ' + game.venue : '') + '（預設 2 小時，選擇人員後自動帶入註冊時薪；可按 ✕ 移除欄位）';
 
     rosterPanel.hidden = true;
     feePanel.hidden = true;
@@ -237,12 +323,14 @@ window.StaffSchedule = (function () {
       var r = Number(slot.hourlyRate) || 0;
       var sub = slot.staffId ? (h * r) : 0;
 
+      var waDisabled = slot.staffId ? '' : ' disabled';
       return '<div class="staff-slot-row" data-idx="' + idx + '">' +
         '<span class="staff-role-pill staff-role-pill--' + esc(slot.role) + '">' + esc(slotLabel) + '</span>' +
         '<select class="admin-select staff-slot-select" data-idx="' + idx + '">' + optionsHtml + '</select>' +
         '<label class="staff-slot-num"><span>時數</span><input type="number" class="admin-input staff-slot-hours" data-idx="' + idx + '" min="0" step="0.5" value="' + esc(slot.hours) + '"></label>' +
-        '<label class="staff-slot-num"><span>時薪 HK$</span><input type="number" class="admin-input staff-slot-rate" data-idx="' + idx + '" min="0" step="10" value="' + esc(slot.hourlyRate) + '" placeholder="時薪"></label>' +
+        '<label class="staff-slot-num"><span>時薪 HK$</span><input type="number" class="admin-input staff-slot-rate" data-idx="' + idx + '" min="0" step="10" value="' + esc(slot.hourlyRate) + '" placeholder="自動帶入"></label>' +
         '<span class="staff-slot-sub" data-sub-idx="' + idx + '">' + fmtMoney(sub) + '</span>' +
+        '<button type="button" class="btn btn-sm btn-outline staff-slot-wa" data-idx="' + idx + '" title="WhatsApp 通知此人員"' + waDisabled + '>📱</button>' +
         '<button type="button" class="btn btn-sm btn-outline staff-slot-remove" data-idx="' + idx + '" title="移除此欄位">✕</button>' +
       '</div>';
     }).join('');
@@ -339,6 +427,33 @@ window.StaffSchedule = (function () {
     });
   }
 
+  var lastMonthlySummaries = [];
+
+  function sendStaffMonthlyWhatsApp(summary) {
+    if (!summary) return;
+    var month = (feeMonthIn && feeMonthIn.value) || '全部';
+    var st = staffList.find(function (c) { return String(c.id) === String(summary.staffId); }) || {};
+    var sortedItems = (summary.items || []).slice().sort(function (a, b) {
+      return String(a.gameDate || '').localeCompare(String(b.gameDate || '')) || String(a.gameTime || '').localeCompare(String(b.gameTime || ''));
+    });
+    var lines = [
+      '💰【ALL-IN 月結工作明細】(' + month + ')',
+      '工作人員：' + summary.staffName,
+      '總場數：' + summary.games + ' 場｜總時數：' + (Math.round(summary.hours * 100) / 100) + ' hr',
+      '應付總額：' + fmtMoney(summary.fee),
+      '',
+      '📋 場次明細：'
+    ];
+    sortedItems.forEach(function (item, i) {
+      var t = item.gameTime ? (typeof Utils !== 'undefined' ? Utils.formatTime(item.gameTime) : item.gameTime) : '';
+      var matchup = (item.homeTeamName || '') + ' vs ' + (item.awayTeamName || '');
+      lines.push((i + 1) + '. ' + (item.gameDate || '') + (t ? ' ' + t : '') + '｜' + matchup + '（' + (ROLE_LABELS[item.role] || item.role) + '，' + item.hours + 'hr × ' + fmtMoney(item.hourlyRate) + ' = ' + fmtMoney(item.fee) + '）');
+    });
+    lines.push('');
+    lines.push('請核對以上場次及金額，如有問題請聯絡聯賽管理員，辛苦了！');
+    openWhatsAppUrl(st.phone || '', lines.join('\n'));
+  }
+
   function renderMonthlyFees() {
     if (!feeTbody) return;
     var rows = filteredMonthlyRows();
@@ -382,6 +497,7 @@ window.StaffSchedule = (function () {
 
     var summaryList = Object.keys(byStaff).map(function (k) { return byStaff[k]; });
     summaryList.sort(function (a, b) { return b.fee - a.fee || a.staffName.localeCompare(b.staffName); });
+    lastMonthlySummaries = summaryList;
 
     if (!summaryList.length) {
       feeTbody.innerHTML = '<tr><td colspan="6" class="text-muted">此月份暫未有工作人員指派紀錄。</td></tr>';
@@ -408,7 +524,7 @@ window.StaffSchedule = (function () {
         '<td>' + s.games + ' 場</td>' +
         '<td>' + (Math.round(s.hours * 100) / 100) + ' hr</td>' +
         '<td><strong style="color:#cc0000">' + fmtMoney(s.fee) + '</strong></td>' +
-        '<td><button type="button" class="btn btn-sm btn-outline btn-fee-detail" data-detail-idx="' + idx + '">展開明細</button></td>' +
+        '<td style="white-space:nowrap"><button type="button" class="btn btn-sm btn-outline btn-fee-detail" data-detail-idx="' + idx + '">展開明細</button> <button type="button" class="btn btn-sm btn-primary btn-fee-wa" data-wa-idx="' + idx + '">📱 WhatsApp</button></td>' +
       '</tr>' +
       '<tr class="fee-detail-row" id="fee-detail-' + idx + '" hidden><td colspan="6"><div class="fee-detail-list">' + detailRows + '</div></td></tr>';
     }).join('');
@@ -619,10 +735,16 @@ window.StaffSchedule = (function () {
           var sid = e.target.value;
           assigningSlots[idx].staffId = sid;
           var st = staffList.find(function (c) { return String(c.id) === String(sid); });
+          var rateInput = assignSlotsEl.querySelector('.staff-slot-rate[data-idx="' + idx + '"]');
+          var waBtn = assignSlotsEl.querySelector('.staff-slot-wa[data-idx="' + idx + '"]');
           if (st) {
-            assigningSlots[idx].hourlyRate = st.hourlyRate;
-            var rateInput = assignSlotsEl.querySelector('.staff-slot-rate[data-idx="' + idx + '"]');
-            if (rateInput) rateInput.value = st.hourlyRate;
+            assigningSlots[idx].hourlyRate = Number(st.hourlyRate || 0);
+            if (rateInput) rateInput.value = assigningSlots[idx].hourlyRate;
+            if (waBtn) waBtn.disabled = false;
+          } else {
+            assigningSlots[idx].hourlyRate = '';
+            if (rateInput) rateInput.value = '';
+            if (waBtn) waBtn.disabled = true;
           }
           updateAssignSummary();
         }
@@ -639,6 +761,12 @@ window.StaffSchedule = (function () {
         }
       });
       assignSlotsEl.addEventListener('click', function (e) {
+        var waBtn = e.target.closest('.staff-slot-wa');
+        if (waBtn) {
+          var waIdx = Number(waBtn.dataset.idx);
+          if (!isNaN(waIdx) && assigningSlots[waIdx]) notifySingleStaff(assigningSlots[waIdx]);
+          return;
+        }
         var rmBtn = e.target.closest('.staff-slot-remove');
         if (!rmBtn) return;
         var idx = Number(rmBtn.dataset.idx);
@@ -648,11 +776,13 @@ window.StaffSchedule = (function () {
       });
     }
 
-    if (btnAddRef) btnAddRef.addEventListener('click', function () { assigningSlots.push({ role: 'referee', staffId: '', hours: 1, hourlyRate: '' }); renderAssignSlots(); });
-    if (btnAddTable) btnAddTable.addEventListener('click', function () { assigningSlots.push({ role: 'table', staffId: '', hours: 1, hourlyRate: '' }); renderAssignSlots(); });
-    if (btnAddCam) btnAddCam.addEventListener('click', function () { assigningSlots.push({ role: 'camera', staffId: '', hours: 1, hourlyRate: '' }); renderAssignSlots(); });
+    if (btnAddRef) btnAddRef.addEventListener('click', function () { assigningSlots.push({ role: 'referee', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
+    if (btnAddTable) btnAddTable.addEventListener('click', function () { assigningSlots.push({ role: 'table', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
+    if (btnAddCam) btnAddCam.addEventListener('click', function () { assigningSlots.push({ role: 'camera', staffId: '', hours: 2, hourlyRate: '' }); renderAssignSlots(); });
     if (btnSaveAssign) btnSaveAssign.addEventListener('click', saveAssign);
     if (btnCancelAssign) btnCancelAssign.addEventListener('click', function () { assignPanel.hidden = true; assigningGame = null; });
+    var btnWaCrew = document.getElementById('btn-wa-notify-crew');
+    if (btnWaCrew) btnWaCrew.addEventListener('click', notifyGameCrewWhatsApp);
 
     [feeMonthIn, feeSeasonSel, feeRoleSel, feeExcludeCancelled].forEach(function (el) {
       if (el) el.addEventListener('change', renderMonthlyFees);
@@ -663,6 +793,14 @@ window.StaffSchedule = (function () {
 
     if (feeTbody) {
       feeTbody.addEventListener('click', function (e) {
+        var waBtn = e.target.closest('.btn-fee-wa');
+        if (waBtn) {
+          var waIdx = Number(waBtn.dataset.waIdx);
+          if (!isNaN(waIdx) && lastMonthlySummaries[waIdx]) {
+            sendStaffMonthlyWhatsApp(lastMonthlySummaries[waIdx]);
+          }
+          return;
+        }
         var btn = e.target.closest('.btn-fee-detail');
         if (!btn) return;
         var row = document.getElementById('fee-detail-' + btn.dataset.detailIdx);
