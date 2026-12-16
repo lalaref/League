@@ -573,6 +573,23 @@
     else if (largestTeam > 8) panel.classList.add('live-entry-panel--dense');
   }
 
+  function triggerHaptic(pattern) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch (err) { /* ignore */ }
+  }
+
+  function flashTappedButton(button, ok) {
+    if (!button || !button.classList) return;
+    var cls = ok === false ? 'is-tap-warn' : 'is-tapped';
+    button.classList.remove('is-tapped', 'is-tap-warn');
+    void button.offsetWidth;
+    button.classList.add(cls);
+    window.setTimeout(function () { button.classList.remove(cls); }, 180);
+  }
+
   function selectPlayer(index) {
     activePlayerIndex = String(index);
     activeSide = playerMap[activePlayerIndex].side;
@@ -582,6 +599,7 @@
     selectedLabel.hidden = false;
     selectedLabel.classList.remove('is-warning');
     selectedLabel.textContent = '已選：' + playerMap[activePlayerIndex].label.split(' ')[0];
+    triggerHaptic(18);
     refreshDisplay();
   }
 
@@ -590,6 +608,7 @@
       selectedLabel.hidden = false;
       selectedLabel.textContent = '請先點選球員';
       selectedLabel.classList.add('is-warning');
+      triggerHaptic([20, 35, 20, 35, 20]);
       return false;
     }
     selectedLabel.classList.remove('is-warning');
@@ -609,6 +628,7 @@
       }
     }
     eventStack.push(event);
+    triggerHaptic(scoreDelta > 0 ? 45 : 30);
     persistDraft();
     refreshDisplay();
     return true;
@@ -634,6 +654,7 @@
       persistDraft();
       refreshDisplay();
     }
+    triggerHaptic([25, 45, 25]);
   }
 
   function refreshDisplay() {
@@ -754,6 +775,8 @@
   document.querySelectorAll('[data-timeout-side][data-timeout-slot]').forEach(function (button) {
     button.addEventListener('click', function () {
       toggleTimeoutSlot(button.dataset.timeoutSide, Number(button.dataset.timeoutSlot));
+      triggerHaptic(22);
+      flashTappedButton(button, true);
     });
   });
 
@@ -775,7 +798,10 @@
         'to': ['失誤', { to: 1 }, 0],
         'foul': ['犯規', { fouls: 1 }, 0]
       };
-      if (actions[type]) applyEvent(actions[type][0], actions[type][1], actions[type][2], type === '2m' || type === '3m');
+      if (actions[type]) {
+        var applied = applyEvent(actions[type][0], actions[type][1], actions[type][2], type === '2m' || type === '3m');
+        flashTappedButton(button, applied);
+      }
     });
   });
 
