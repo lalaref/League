@@ -452,8 +452,12 @@
 
   function _renderStandingRow(team, rank) {
     var diff = team.diff > 0 ? '+' + team.diff : team.diff;
-    return '<tr>'
-      + '<td>' + rank + '</td>'
+    var r = Number(rank) || 0;
+    var isTop4 = r >= 1 && r <= 4;
+    var rowClass = isTop4 ? (r === 4 ? ' class="standing-row--top4 standing-row--cutoff"' : ' class="standing-row--top4"') : '';
+    var rankHtml = isTop4 ? '<span class="standing-rank-badge standing-rank-badge--top4" title="晉級冠軍組 Top 4">' + rank + '</span>' : rank;
+    return '<tr' + rowClass + '>'
+      + '<td>' + rankHtml + '</td>'
       + '<td>' + teamLink(team.id || team.teamId, team.teamName) + '</td>'
       + '<td>' + team.played + '</td>'
       + '<td>' + team.wins + '</td>'

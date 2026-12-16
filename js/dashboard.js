@@ -20,7 +20,12 @@
     teams: document.getElementById('cb-teams-count'),
     games: document.getElementById('cb-games-played'),
     players: document.getElementById('cb-players-count'),
-    season: document.getElementById('cb-season-label')
+    season: document.getElementById('cb-season-label'),
+    allTeams: document.getElementById('cb-all-teams-count'),
+    allGames: document.getElementById('cb-all-games-played'),
+    allPlayers: document.getElementById('cb-all-players-count'),
+    allSeasons: document.getElementById('cb-all-seasons-count'),
+    allSeasonsRange: document.getElementById('cb-all-seasons-range')
   };
 
   // --- 首頁資料賽季 ID（Season 1 未完結時保留 Season 1 資料） ---
@@ -149,52 +154,91 @@
   }
 
   function loadSeasonSummary(seasons, fallbackSeason) {
-    if (!seasonStatsEls.teams && !seasonStatsEls.games && !seasonStatsEls.players && !seasonStatsEls.season) return;
+    if (!seasonStatsEls.teams && !seasonStatsEls.games && !seasonStatsEls.players && !seasonStatsEls.season && !seasonStatsEls.allTeams) return;
 
     var includedSeasons = getSummarySeasons(seasons, fallbackSeason);
+    var includedMap = {};
+    includedSeasons.forEach(function (s) { if (s && s.id) includedMap[String(s.id)] = true; });
+
+    var allSeasons = (seasons || []).filter(function (s) { return s && s.id; }).slice();
+    if (allSeasons.length === 0 && fallbackSeason) allSeasons.push(fallbackSeason);
+    allSeasons.sort(function (a, b) { return getSeasonSortNumber(a) - getSeasonSortNumber(b); });
 
     setSeasonStat(seasonStatsEls.teams, '—');
     setSeasonStat(seasonStatsEls.games, '—');
     setSeasonStat(seasonStatsEls.players, '—');
     setSeasonStat(seasonStatsEls.season, formatSeasonRange(includedSeasons));
+    setSeasonStat(seasonStatsEls.allTeams, '—');
+    setSeasonStat(seasonStatsEls.allGames, '—');
+    setSeasonStat(seasonStatsEls.allPlayers, '—');
+    setSeasonStat(seasonStatsEls.allSeasons, allSeasons.length || '—');
+    setSeasonStat(seasonStatsEls.allSeasonsRange, allSeasons.length ? ('(' + formatSeasonRange(allSeasons) + ')') : '');
 
     var requests = [];
-    includedSeasons.forEach(function (season) {
-      requests.push(API.getTeams(season.id));
-      requests.push(API.getGames(season.id));
+    allSeasons.forEach(function (season) {
+      requests.push(API.getTeams(season.id).catch(function () { return []; }));
+      requests.push(API.getGames(season.id).catch(function () { return []; }));
     });
-    requests.push(API.getPlayers());
+    requests.push(API.getPlayers().catch(function () { return []; }));
 
     Promise.all(requests).then(function (results) {
-      var teams = [];
-      var games = [];
-      for (var i = 0; i < includedSeasons.length; i++) {
-        teams = teams.concat(results[i * 2] || []);
-        games = games.concat(results[i * 2 + 1] || []);
+      var activeTeams = [];
+      var activeGames = [];
+      var allTeams = [];
+      var allGames = [];
+      for (var i = 0; i < allSeasons.length; i++) {
+        var sId = String(allSeasons[i].id);
+        var sTeams = results[i * 2] || [];
+        var sGames = results[i * 2 + 1] || [];
+        allTeams = allTeams.concat(sTeams);
+        allGames = allGames.concat(sGames);
+        if (includedMap[sId]) {
+          activeTeams = activeTeams.concat(sTeams);
+          activeGames = activeGames.concat(sGames);
+        }
       }
       var players = results[results.length - 1] || [];
       var activeTeamIds = {};
+      var allTeamIds = {};
 
-      teams.forEach(function (team) {
+      activeTeams.forEach(function (team) {
         if (team && team.id) activeTeamIds[String(team.id)] = true;
       });
+      allTeams.forEach(function (team) {
+        if (team && team.id) allTeamIds[String(team.id)] = true;
+      });
 
-      var completedGames = games.filter(function (game) {
+      var completedActiveGames = activeGames.filter(function (game) {
+        return game && game.status === 'completed';
+      });
+      var completedAllGames = allGames.filter(function (game) {
         return game && game.status === 'completed';
       });
       var seasonPlayers = players.filter(function (player) {
         return player && activeTeamIds[String(player.teamId)];
       });
+      var allSeasonPlayers = players.filter(function (player) {
+        return player && allTeamIds[String(player.teamId)];
+      });
 
-      setSeasonStat(seasonStatsEls.teams, teams.length);
-      setSeasonStat(seasonStatsEls.games, completedGames.length);
+      setSeasonStat(seasonStatsEls.teams, activeTeams.length);
+      setSeasonStat(seasonStatsEls.games, completedActiveGames.length);
       setSeasonStat(seasonStatsEls.players, seasonPlayers.length);
       setSeasonStat(seasonStatsEls.season, formatSeasonRange(includedSeasons));
+
+      setSeasonStat(seasonStatsEls.allTeams, allTeams.length);
+      setSeasonStat(seasonStatsEls.allGames, completedAllGames.length);
+      setSeasonStat(seasonStatsEls.allPlayers, allSeasonPlayers.length);
+      setSeasonStat(seasonStatsEls.allSeasons, allSeasons.length);
     }).catch(function () {
       setSeasonStat(seasonStatsEls.teams, '—');
       setSeasonStat(seasonStatsEls.games, '—');
       setSeasonStat(seasonStatsEls.players, '—');
       setSeasonStat(seasonStatsEls.season, formatSeasonRange(includedSeasons));
+      setSeasonStat(seasonStatsEls.allTeams, '—');
+      setSeasonStat(seasonStatsEls.allGames, '—');
+      setSeasonStat(seasonStatsEls.allPlayers, '—');
+      setSeasonStat(seasonStatsEls.allSeasons, allSeasons.length || '—');
     });
   }
 
@@ -1176,9 +1220,13 @@
     var losses = team.losses != null ? team.losses : 0;
     var points = team.points != null ? team.points : 0;
     var diff = team.diff != null ? (team.diff > 0 ? '+' + team.diff : team.diff) : '0';
+    var r = Number(rank) || 0;
+    var isTop4 = r >= 1 && r <= 4;
+    var rowClass = isTop4 ? (r === 4 ? ' class="standing-row--top4 standing-row--cutoff"' : ' class="standing-row--top4"') : '';
+    var rankHtml = isTop4 ? '<span class="standing-rank-badge standing-rank-badge--top4" title="晉級冠軍組 Top 4">' + rank + '</span>' : rank;
 
-    return '<tr>' +
-      '<td>' + rank + '</td>' +
+    return '<tr' + rowClass + '>' +
+      '<td>' + rankHtml + '</td>' +
       '<td>' + teamLink(team.id || team.teamId, name) + '</td>' +
       '<td>' + played + '</td>' +
       '<td>' + wins + '</td>' +
