@@ -264,6 +264,13 @@ var API = (function () {
     if (endDate) params.endDate = endDate;
     return get('teamAvailabilityNotes', params);
   }
+  function getStaff() {
+    return get('staff', { apiKey: _getApiKey() });
+  }
+  function getGameStaff(params) {
+    var q = Object.assign({}, params || {}, { apiKey: _getApiKey() });
+    return get('gameStaff', q);
+  }
 
   // --- POST 便捷方法 ---
 
@@ -295,6 +302,12 @@ var API = (function () {
       submittedBy: submittedBy || ''
     });
   }
+  function createStaff(data) { return post('createStaff', data); }
+  function updateStaff(data) { return post('updateStaff', data); }
+  function deleteStaff(staffId) { return post('deleteStaff', { staffId: staffId }); }
+  function saveGameStaff(gameId, seasonId, assignments) {
+    return post('saveGameStaff', { gameId: gameId, seasonId: seasonId, assignments: assignments });
+  }
 
   // 公開 API
   return {
@@ -325,13 +338,19 @@ var API = (function () {
     getGames: getGames,
     getTeamAvailability: getTeamAvailability,
     getTeamAvailabilityNotes: getTeamAvailabilityNotes,
+    getStaff: getStaff,
+    getGameStaff: getGameStaff,
     submitBoxScore: submitBoxScore,
     updateBoxScore: updateBoxScore,
     saveGameRoster: saveGameRoster,
     savePublicGameRoster: savePublicGameRoster,
     createPublicPlayer: createPublicPlayer,
     submitShotLocation: submitShotLocation,
-    saveTeamAvailability: saveTeamAvailability
+    saveTeamAvailability: saveTeamAvailability,
+    createStaff: createStaff,
+    updateStaff: updateStaff,
+    deleteStaff: deleteStaff,
+    saveGameStaff: saveGameStaff
   };
 })();
 
