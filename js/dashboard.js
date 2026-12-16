@@ -74,7 +74,7 @@
         currentSeasonId = active.id;
 
         // 並行載入所有數據
-        loadSeasonSummary(homeDisplaySeasons, active);
+        loadSeasonSummary(seasons, active);
         loadRecentGames();
         loadUpcomingGames(homeDisplaySeasons);
         loadAnnouncements();
