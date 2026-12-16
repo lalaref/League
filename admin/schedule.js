@@ -161,8 +161,14 @@
   // ============================================================
 
   function loadSeasons() {
+    if (window.StaffSchedule && typeof StaffSchedule.init === 'function') {
+      StaffSchedule.init({ onAssignmentsChanged: function () { renderGames(currentGames); } });
+    }
     API.getSeasons().then(function (seasonList) {
       seasons = seasonList || [];
+      if (window.StaffSchedule && typeof StaffSchedule.setSeasons === 'function') {
+        StaffSchedule.setSeasons(seasons);
+      }
       seasonSelect.innerHTML = '<option value="">--</option>';
       var defaultSeason = getDefaultSeason(seasons);
       seasons.forEach(function (s) {
@@ -361,8 +367,8 @@
           awayId: g.awayTeamId,
           homeName: g.homeTeamName || getTeamName(g.homeTeamId),
           awayName: g.awayTeamName || getTeamName(g.awayTeamId),
-          date: g.date || '',
-          time: g.time || '',
+          date: _toDateInput(g.date),
+          time: _toTimeInput(g.time),
           venue: g.venue || '',
           published: published,
           gameId: g.id,
@@ -532,6 +538,9 @@
         var awayJerseyHtml = ' <span class="jersey-swatch" style="' + awaySwatchStyle + '"></span>' +
           '<input type="text" class="jersey-input jersey-away-input" value="' + esc(awayJersey) + '" placeholder="球衣色" data-team-id="' + (g.awayTeamId || '') + '" data-side="away" title="客場球衣顏色（輸入後按 Enter 儲存）">';
 
+        var staffHtml = (window.StaffSchedule && typeof StaffSchedule.renderGameBadgesHtml === 'function')
+          ? StaffSchedule.renderGameBadgesHtml(g.id)
+          : '<span class="text-muted" style="font-size:12px;">—</span>';
         tr.innerHTML =
           '<td>' + esc(Utils.formatDateWithDay(g.date)) + '</td>' +
           '<td>' + esc(Utils.formatTime(g.time)) + '</td>' +
@@ -540,7 +549,8 @@
             (g.status === 'completed' ? ' <span class="text-accent">' + (g.homeScore||0) + '-' + (g.awayScore||0) + '</span>' : '') +
             statusBadge + '</td>' +
           '<td>' + esc(formatGameType(g)) + '</td>' +
-          '<td><button class="btn btn-sm btn-outline">' + I18n.t('admin.edit') + '</button>' + cancelBtnHtml + deleteBtnHtml + '</td>';
+          '<td>' + staffHtml + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn btn-sm btn-outline btn-edit-game">' + I18n.t('admin.edit') + '</button> <button class="btn btn-sm btn-outline btn-assign-staff">指派</button>' + cancelBtnHtml + deleteBtnHtml + '</td>';
 
         // Bind jersey color input events
         tr.querySelectorAll('.jersey-input').forEach(function (inp) {
@@ -558,7 +568,11 @@
           inp.addEventListener('blur', function () { _saveJerseyColor(inp); });
         });
 
-        tr.querySelector('.btn-outline').addEventListener('click', function () { showEditForm(g); });
+        tr.querySelector('.btn-edit-game').addEventListener('click', function () { showEditForm(g); });
+        var assignEl = tr.querySelector('.btn-assign-staff');
+        if (assignEl && window.StaffSchedule && typeof StaffSchedule.openAssign === 'function') {
+          assignEl.addEventListener('click', function () { StaffSchedule.openAssign(g); });
+        }
         var cancelEl = tr.querySelector('.btn-cancel-game');
         if (cancelEl) {
           cancelEl.addEventListener('click', function () { handleCancelGame(g.id); });
@@ -649,7 +663,7 @@
     if (!isPlayoff) return;
 
     var options = isCurrentSeasonThree()
-      ? [{ value: '1', label: '外圍賽（第 1 輪）' }, { value: '2', label: '八強賽（第 2 輪）' }, { value: '3', label: '準決賽（第 3 輪）' }, { value: '4', label: '決賽（第 4 輪）' }]
+      ? [{ value: '1', label: '外圍賽（第 1 輪）' }, { value: '2', label: '八強賽（第 2 輪）' }, { value: '3', label: '準決賽（第 3 輪）' }, { value: '4', label: '決賽（第 4 輪）' }, { value: '5', label: '季軍賽（第 5 輪）' }]
       : isCurrentSeasonOne()
       ? [{ value: '1', label: '準決賽（第 1 輪）' }, { value: '2', label: '決賽（第 2 輪）' }]
       : [{ value: '1', label: '首輪（第 1 輪）' }, { value: '2', label: '準決賽（第 2 輪）' }, { value: '3', label: '決賽（第 3 輪）' }];
@@ -1791,5 +1805,12 @@
     messageEl.className = 'admin-message admin-message--' + (type || 'info');
   }
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 })();
