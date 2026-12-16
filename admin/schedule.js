@@ -539,7 +539,7 @@
           '<input type="text" class="jersey-input jersey-away-input" value="' + esc(awayJersey) + '" placeholder="球衣色" data-team-id="' + (g.awayTeamId || '') + '" data-side="away" title="客場球衣顏色（輸入後按 Enter 儲存）">';
 
         var staffHtml = (window.StaffSchedule && typeof StaffSchedule.renderGameBadgesHtml === 'function')
-          ? StaffSchedule.renderGameBadgesHtml(g.id)
+          ? StaffSchedule.renderGameBadgesHtml(g.id, g.date)
           : '<span class="text-muted" style="font-size:12px;">—</span>';
         tr.innerHTML =
           '<td>' + esc(Utils.formatDateWithDay(g.date)) + '</td>' +
@@ -571,7 +571,7 @@
         tr.querySelector('.btn-edit-game').addEventListener('click', function () { showEditForm(g); });
         var assignEl = tr.querySelector('.btn-assign-staff');
         if (assignEl && window.StaffSchedule && typeof StaffSchedule.openAssign === 'function') {
-          assignEl.addEventListener('click', function () { StaffSchedule.openAssign(g); });
+          assignEl.addEventListener('click', function () { StaffSchedule.openAssign(g, currentGames); });
         }
         var cancelEl = tr.querySelector('.btn-cancel-game');
         if (cancelEl) {

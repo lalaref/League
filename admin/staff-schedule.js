@@ -21,8 +21,11 @@ window.StaffSchedule = (function () {
   var staffList = [];
   var allGameStaff = []; // across all seasons (for conflict detection + monthly payroll)
   var byGameId = {};
+  var byDate = {};
   var editingStaffId = null;
   var assigningGame = null;
+  var assigningTargetId = '';
+  var assigningDayGames = [];
   var assigningSlots = [];
   var seasonsList = [];
   var onAssignmentsChanged = null;
@@ -72,19 +75,41 @@ window.StaffSchedule = (function () {
     return now.getFullYear() + '-' + (m < 10 ? '0' + m : m);
   }
 
+  function normalizeYmd(raw) {
+    if (!raw) return '';
+    if (typeof Utils !== 'undefined' && typeof Utils.formatDateWithDay === 'function') {
+      var formatted = Utils.formatDateWithDay(raw);
+      if (/^\d{4}-\d{2}-\d{2}/.test(formatted)) return formatted.slice(0, 10);
+    }
+    var m = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  }
+
   function rebuildByGameId() {
     byGameId = {};
+    byDate = {};
     allGameStaff.forEach(function (row) {
       var gid = String(row.gameId || '');
       if (!gid) return;
-      if (!byGameId[gid]) byGameId[gid] = [];
-      byGameId[gid].push(row);
+      if (gid.indexOf('DATE:') === 0) {
+        var ymd = gid.slice(5);
+        if (!byDate[ymd]) byDate[ymd] = [];
+        byDate[ymd].push(row);
+      } else {
+        if (!byGameId[gid]) byGameId[gid] = [];
+        byGameId[gid].push(row);
+        var rowYmd = normalizeYmd(row.gameDate);
+        if (rowYmd && !byDate[rowYmd]) {
+          // Legacy single-game fallback indexed by date only if no DATE: entry exists
+          byDate[rowYmd] = byDate[rowYmd] || [];
+        }
+      }
     });
-    Object.keys(byGameId).forEach(function (gid) {
-      byGameId[gid].sort(function (a, b) {
-        return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || String(a.staffName || '').localeCompare(String(b.staffName || ''));
-      });
-    });
+    var sortFn = function (a, b) {
+      return (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9) || String(a.staffName || '').localeCompare(String(b.staffName || ''));
+    };
+    Object.keys(byGameId).forEach(function (gid) { byGameId[gid].sort(sortFn); });
+    Object.keys(byDate).forEach(function (ymd) { byDate[ymd].sort(sortFn); });
   }
 
   function loadAllData() {
@@ -200,11 +225,21 @@ window.StaffSchedule = (function () {
   }
 
   function formatGameMetaForMessage(game) {
-    var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '待定');
-    var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '待定';
-    var venueText = game.venue || '待定';
-    var matchup = (game.homeTeamName || game.homeTeamId || '主隊') + ' vs ' + (game.awayTeamName || game.awayTeamId || '客隊');
-    return { dateText: dateText, timeText: timeText, venueText: venueText, matchup: matchup };
+    var games = assigningDayGames && assigningDayGames.length ? assigningDayGames : (game ? [game] : []);
+    var first = games[0] || game || {};
+    var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(first.date) : (first.date || '待定');
+    var venues = [];
+    var scheduleLines = [];
+    games.forEach(function (g) {
+      var t = g.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(g.time) : g.time) : '待定';
+      if (g.venue && venues.indexOf(g.venue) === -1) venues.push(g.venue);
+      scheduleLines.push(t + ' ' + (g.homeTeamName || g.homeTeamId || '主隊') + ' vs ' + (g.awayTeamName || g.awayTeamId || '客隊'));
+    });
+    return {
+      dateText: dateText,
+      venueText: venues.length ? venues.join(' / ') : '待定',
+      scheduleLines: scheduleLines
+    };
   }
 
   function notifySingleStaff(slot) {
@@ -219,17 +254,17 @@ window.StaffSchedule = (function () {
     var fee = Math.round(hours * rate * 100) / 100;
     var lines = [
       '🏀【ALL-IN 工作人員更表通知】',
-      '你好 ' + (st.name || '工作人員') + '，你已被指派以下賽事：',
+      '你好 ' + (st.name || '工作人員') + '，你已被指派以下比賽日：',
       '📅 日期：' + meta.dateText,
-      '⏰ 時間：' + meta.timeText,
       '📍 場地：' + meta.venueText,
-      '🏀 對陣：' + meta.matchup,
-      '👮 職位：' + (ROLE_LABELS[slot.role] || slot.role),
-      '⏱️ 時數：' + hours + ' 小時',
-      '💰 費用：' + fmtMoney(fee) + '（' + fmtMoney(rate) + '/hr）',
-      '',
-      '請準時到達場地，謝謝！'
+      '🏀 當日賽事：'
     ];
+    meta.scheduleLines.forEach(function (s) { lines.push('  • ' + s); });
+    lines.push('👮 職位：' + (ROLE_LABELS[slot.role] || slot.role));
+    lines.push('⏱️ 時數：' + hours + ' 小時');
+    lines.push('💰 費用：' + fmtMoney(fee) + '（' + fmtMoney(rate) + '/hr）');
+    lines.push('');
+    lines.push('請準時到達場地，謝謝！');
     openWhatsAppUrl(st.phone || '', lines.join('\n'));
   }
 
@@ -242,13 +277,13 @@ window.StaffSchedule = (function () {
     }
     var meta = formatGameMetaForMessage(assigningGame);
     var lines = [
-      '🏀【ALL-IN 賽事工作人員安排】',
+      '🏀【ALL-IN 比賽日工作人員安排】',
       '📅 日期：' + meta.dateText,
-      '⏰ 時間：' + meta.timeText,
       '📍 場地：' + meta.venueText,
-      '🏀 對陣：' + meta.matchup,
-      ''
+      '🏀 當日賽事：'
     ];
+    meta.scheduleLines.forEach(function (s) { lines.push('  • ' + s); });
+    lines.push('');
     ['referee', 'table', 'camera'].forEach(function (role) {
       var list = assigned.filter(function (s) { return s.role === role; });
       if (!list.length) return;
@@ -263,10 +298,23 @@ window.StaffSchedule = (function () {
     openWhatsAppUrl('', lines.join('\n'));
   }
 
-  function openAssign(game) {
+  function openAssign(game, seasonGames) {
     if (!game || !assignPanel) return;
     assigningGame = game;
-    var existing = byGameId[String(game.id)] || [];
+    var ymd = normalizeYmd(game.date);
+    assigningTargetId = ymd ? ('DATE:' + ymd) : String(game.id);
+    if (ymd && Array.isArray(seasonGames)) {
+      assigningDayGames = seasonGames.filter(function (g) {
+        return g && g.status !== 'cancelled' && normalizeYmd(g.date) === ymd;
+      }).sort(function (a, b) {
+        return String(a.time || '').localeCompare(String(b.time || ''));
+      });
+      if (!assigningDayGames.length) assigningDayGames = [game];
+    } else {
+      assigningDayGames = [game];
+    }
+
+    var existing = (ymd && byDate[ymd] && byDate[ymd].length) ? byDate[ymd] : (byGameId[String(game.id)] || []);
     assigningSlots = existing.map(function (row) {
       var st = staffList.find(function (c) { return String(c.id) === String(row.staffId); });
       var resolvedRate = (row.hourlyRate !== undefined && row.hourlyRate !== '' && row.hourlyRate !== null)
@@ -280,10 +328,11 @@ window.StaffSchedule = (function () {
       };
     });
 
-    var dateText = typeof Utils !== 'undefined' ? Utils.formatDateWithDay(game.date) : (game.date || '未排期');
-    var timeText = game.time ? (typeof Utils !== 'undefined' ? Utils.formatTime(game.time) : game.time) : '';
-    assignTitle.textContent = '指派工作人員：' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId);
-    assignMeta.textContent = dateText + (timeText ? ' · ' + timeText : '') + (game.venue ? ' · ' + game.venue : '') + '（直接勾選人員即可指派，預設 2 小時並自動帶入註冊時薪）';
+    var meta = formatGameMetaForMessage(game);
+    assignTitle.textContent = ymd
+      ? ('指派當日工作人員：' + meta.dateText + '（共 ' + assigningDayGames.length + ' 場）')
+      : ('指派工作人員：' + (game.homeTeamName || game.homeTeamId) + ' vs ' + (game.awayTeamName || game.awayTeamId));
+    assignMeta.textContent = (meta.venueText !== '待定' ? ('📍 ' + meta.venueText + '｜') : '') + meta.scheduleLines.join('；') + '（同一日只需指派一次，預設 2 小時並自動帶入註冊時薪）';
 
     rosterPanel.hidden = true;
     feePanel.hidden = true;
@@ -419,10 +468,12 @@ window.StaffSchedule = (function () {
 
     btnSaveAssign.disabled = true;
     btnSaveAssign.textContent = '儲存中…';
-    API.saveGameStaff(assigningGame.id, assigningGame.seasonId || '', payload).then(function () {
-      showMsg('工作人員指派已儲存', 'success');
+    API.saveGameStaff(assigningTargetId || assigningGame.id, assigningGame.seasonId || '', payload).then(function () {
+      showMsg('當日工作人員指派已儲存（同日所有賽事自動套用）', 'success');
       assignPanel.hidden = true;
       assigningGame = null;
+      assigningTargetId = '';
+      assigningDayGames = [];
       return loadAllData();
     }).catch(function (err) {
       showMsg((err && err.message) || '儲存指派失敗', 'error');
@@ -467,8 +518,8 @@ window.StaffSchedule = (function () {
     ];
     sortedItems.forEach(function (item, i) {
       var t = item.gameTime ? (typeof Utils !== 'undefined' ? Utils.formatTime(item.gameTime) : item.gameTime) : '';
-      var matchup = (item.homeTeamName || '') + ' vs ' + (item.awayTeamName || '');
-      lines.push((i + 1) + '. ' + (item.gameDate || '') + (t ? ' ' + t : '') + '｜' + matchup + '（' + (ROLE_LABELS[item.role] || item.role) + '，' + item.hours + 'hr × ' + fmtMoney(item.hourlyRate) + ' = ' + fmtMoney(item.fee) + '）');
+      var matchup = item.awayTeamName ? (item.homeTeamName + ' vs ' + item.awayTeamName) : (item.homeTeamName || '');
+      lines.push((i + 1) + '. ' + (item.gameDate || '') + (t && String(item.gameId || '').indexOf('DATE:') !== 0 ? ' ' + t : '') + '｜' + matchup + '（' + (ROLE_LABELS[item.role] || item.role) + '，' + item.hours + 'hr × ' + fmtMoney(item.hourlyRate) + ' = ' + fmtMoney(item.fee) + '）');
     });
     lines.push('');
     lines.push('請核對以上場次及金額，如有問題請聯絡聯賽管理員，辛苦了！');
@@ -531,9 +582,10 @@ window.StaffSchedule = (function () {
         return String(a.gameDate || '').localeCompare(String(b.gameDate || '')) || String(a.gameTime || '').localeCompare(String(b.gameTime || ''));
       }).map(function (item) {
         var t = item.gameTime ? (typeof Utils !== 'undefined' ? Utils.formatTime(item.gameTime) : item.gameTime) : '';
+        var matchupDisplay = item.awayTeamName ? (item.homeTeamName + ' vs ' + item.awayTeamName) : (item.homeTeamName || '');
         return '<div class="fee-detail-item">' +
-          '<span>' + esc(item.gameDate) + (t ? ' ' + esc(t) : '') + '</span>' +
-          '<span>' + esc(item.homeTeamName + ' vs ' + item.awayTeamName) + (item.seasonName ? ' (' + esc(item.seasonName) + ')' : '') + '</span>' +
+          '<span>' + esc(item.gameDate) + (t && String(item.gameId || '').indexOf('DATE:') !== 0 ? ' ' + esc(t) : '') + '</span>' +
+          '<span>' + esc(matchupDisplay) + (item.seasonName ? ' (' + esc(item.seasonName) + ')' : '') + '</span>' +
           '<span>' + esc(ROLE_LABELS[item.role] || item.role) + ' · ' + esc(item.hours) + 'hr × ' + fmtMoney(item.hourlyRate) + '</span>' +
           '<strong>' + fmtMoney(item.fee) + '</strong>' +
         '</div>';
@@ -618,8 +670,9 @@ window.StaffSchedule = (function () {
   }
 
   // --- Badge HTML for Games Table ---
-  function renderGameBadgesHtml(gameId) {
-    var list = byGameId[String(gameId)] || [];
+  function renderGameBadgesHtml(gameId, gameDate) {
+    var ymd = normalizeYmd(gameDate);
+    var list = (ymd && byDate[ymd] && byDate[ymd].length) ? byDate[ymd] : (byGameId[String(gameId)] || []);
     if (!list.length) return '<span class="text-muted" style="font-size:12px;">未指派</span>';
     var grouped = { referee: [], table: [], camera: [] };
     list.forEach(function (r) {
