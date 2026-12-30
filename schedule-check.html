@@ -815,8 +815,9 @@ function render(games, teams, season) {
     });
     (pendingSchedule[tid] || []).forEach(function(opp) { allOpps.push(opp); });
     // Total games check
-    if (!rules.skipCountCheck && allOpps.length !== rules.expectedGames) {
-      issues.push(name + ': expected ' + rules.expectedGames + ' games, found ' + allOpps.length + '.');
+    var teamExpected = expectedGamesForTeam(tid, context);
+    if (!rules.skipCountCheck && allOpps.length !== teamExpected) {
+      issues.push(name + ': expected ' + teamExpected + ' games, found ' + allOpps.length + '.');
     }
     // Duplicate opponent check
     var seen = {};
@@ -912,7 +913,7 @@ function render(games, teams, season) {
       playedSet[teamMap[oid] || oid] = true;
     });
     var currentTotal = (arrangedOpponentsByTeam[tid] || []).length;
-    var remainingSlots = Math.max(0, rules.expectedGames - currentTotal);
+    var remainingSlots = Math.max(0, expectedGamesForTeam(tid, context) - currentTotal);
     var unplayed = remainingSlots <= 0 ? [] : SeasonRules.getExpectedOpponentIds(tid, context)
       .map(function(oid) { return teamMap[oid]; })
       .filter(function(oname) { return !playedSet[oname]; })
@@ -982,7 +983,7 @@ function render(games, teams, season) {
 
     var tdTotal = document.createElement('td');
     var total = allOpps.length;
-    var totalClass = rules.skipCountCheck ? '' : (total === rules.expectedGames ? 'ok' : 'bad');
+    var totalClass = rules.skipCountCheck ? '' : (total === expectedGamesForTeam(tid, context) ? 'ok' : 'bad');
     tdTotal.innerHTML = '<span class="total ' + totalClass + '">' + total + '</span>';
     tr.appendChild(tdTotal);
 
@@ -1136,22 +1137,43 @@ function resolveGroups(season, context, games) {
   return { kind: 'none', seasonThree: false, groups: fallback, teamGroup: map, label: '' };
 }
 
+function expectedGamesForTeam(tid, context) {
+  var rules = (context && context.rules) || {};
+  var cap = rules.maxGamesPerTeam || 0;
+  if (rules.perGroupRoundRobin && context && context.teamDivisions && context.divisions) {
+    var div = context.teamDivisions[tid];
+    var grp = context.divisions[div] || [];
+    if (grp.length > 1) {
+      var g = grp.length - 1;
+      return cap && g > cap ? cap : g;
+    }
+  }
+  return rules.expectedGames || 0;
+}
+
 // Group formats reuse the division checker, so the context is retargeted at the
-// drawn groups (4 teams, one game per pair) before any check runs.
+// drawn groups before any check runs. Season 3 caps every team at 6 games
+// (e.g. Clutch 7 / Fastbreak 8 / Crossover 7 — all capped at 6 games/team).
 function applyGroupRules(context, groupInfo) {
   var sizes = Object.keys(groupInfo.groups).map(function(label) { return groupInfo.groups[label].length; });
+  var smallest = sizes.length ? Math.min.apply(Math, sizes) : 0;
   var biggest = sizes.length ? Math.max.apply(Math, sizes) : 0;
+  var maxGamesPerTeam = groupInfo.seasonThree ? (Number((context.season || {}).minGamesForRanking) || 6) : 0;
+  var expectedGames = Math.max(1, biggest - 1);
+  if (maxGamesPerTeam && expectedGames > maxGamesPerTeam) expectedGames = maxGamesPerTeam;
   context.divisions = groupInfo.groups;
   context.teamDivisions = groupInfo.teamGroup;
   context.rules = {
     isDivisionRoundRobin: groupInfo.kind === 'group',
-    expectedGames: Math.max(1, biggest - 1),
+    perGroupRoundRobin: groupInfo.kind === 'group',
+    maxGamesPerTeam: maxGamesPerTeam,
+    expectedGames: expectedGames,
     divisionCount: sizes.length,
     groupSize: biggest,
-    groupMinSize: biggest,
+    groupMinSize: smallest,
     groupMaxSize: biggest,
     avoidReturningMatchups: false,
-    label: groupInfo.label + '：' + sizes.length + ' 組 × ' + biggest + ' 隊 · 每隊 ' + Math.max(1, biggest - 1) + ' 場'
+    label: groupInfo.label + '：' + sizes.length + ' 組（' + sizes.join(' / ') + ' 隊）· 每隊 ' + expectedGames + ' 場'
   };
 }
 
@@ -1226,6 +1248,9 @@ function allRemainingMatchups(context, arrangedByTeam) {
       for (var j = i + 1; j < ids.length; j++) {
         var a = ids[i], b = ids[j];
         if ((arrangedByTeam[a] || []).indexOf(b) !== -1) continue;
+        var capA = expectedGamesForTeam(a, context);
+        var capB = expectedGamesForTeam(b, context);
+        if ((capA && (arrangedByTeam[a] || []).length >= capA) || (capB && (arrangedByTeam[b] || []).length >= capB)) continue;
         out.push({ gameId: null, homeId: a, awayId: b, group: division, isNew: true });
       }
     }
