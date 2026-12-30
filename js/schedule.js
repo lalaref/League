@@ -239,12 +239,22 @@
       kept.push(g);
     });
 
-    // Pass 3: Add any missing intra-group round-robin pairs from season3Groups.preliminary
+    // Pass 3: Enforce the same 6-game cap as schedule-check.html — only add missing
+    // intra-group pairs for teams still below min(6, groupSize - 1)
+    var expectedGamesCap = Number((currentSeason || {}).minGamesForRanking) || 6;
+    var prelimCountByTeam = {};
+    kept.forEach(function (g) {
+      if (_phaseOfGame(g) !== 'preliminary') return;
+      if (g.homeTeamId) prelimCountByTeam[String(g.homeTeamId)] = (prelimCountByTeam[String(g.homeTeamId)] || 0) + 1;
+      if (g.awayTeamId) prelimCountByTeam[String(g.awayTeamId)] = (prelimCountByTeam[String(g.awayTeamId)] || 0) + 1;
+    });
     idx.groupsList.forEach(function (group) {
       var ids = group.teamIds;
+      var targetGames = Math.min(expectedGamesCap, Math.max(1, ids.length - 1));
       for (var i = 0; i < ids.length; i++) {
         for (var j = i + 1; j < ids.length; j++) {
           var a = ids[i], b = ids[j];
+          if ((prelimCountByTeam[a] || 0) >= targetGames || (prelimCountByTeam[b] || 0) >= targetGames) continue;
           var key = _pairKey(a, b);
           if (prelimPairKeys[key]) continue;
           var homeTeam = teamById[a] || {};
@@ -268,6 +278,8 @@
             _synthetic: true
           });
           prelimPairKeys[key] = true;
+          prelimCountByTeam[a] = (prelimCountByTeam[a] || 0) + 1;
+          prelimCountByTeam[b] = (prelimCountByTeam[b] || 0) + 1;
         }
       }
     });
