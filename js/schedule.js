@@ -147,15 +147,142 @@
   var _teamsCache = [];
   var _allRegularGamesCache = [];
   var _publishedGamesCache = [];
+  var _s3GroupsCache = null;
 
-  function _populateTeamFilter(teams, allGames) {
+  var S3_GROUP_NAMES = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
+
+  function _phaseOfGame(game) {
+    game = game || {};
+    var phase = String(game.phase || '').trim().toLowerCase();
+    if (phase) return phase;
+    var notes = String(game.notes || '');
+    if (notes.indexOf('預賽') !== -1) return 'preliminary';
+    if (notes.indexOf('金腰帶') !== -1) return 'goldbelt';
+    if (String(game.type || '').trim().toLowerCase() === 'playoff') return 'playoffs';
+    return 'regular';
+  }
+
+  function _buildS3PreliminaryIndex(s3Groups) {
+    var teamGroupById = {};
+    var groupsList = [];
+    var source = s3Groups && Array.isArray(s3Groups.preliminary) ? s3Groups.preliminary : [];
+    source.forEach(function (entry) {
+      var groupId = String(entry.groupId || '').trim().toUpperCase();
+      if (!groupId) return;
+      var label = S3_GROUP_NAMES[groupId] || ('Group ' + groupId);
+      var teamIds = [];
+      (entry.teams || []).forEach(function (t) {
+        var id = String(t.teamId || t.id || '').trim();
+        if (!id || teamGroupById[id]) return;
+        teamGroupById[id] = { groupId: groupId, label: label };
+        teamIds.push(id);
+      });
+      if (teamIds.length) {
+        groupsList.push({ groupId: groupId, label: label, teamIds: teamIds });
+      }
+    });
+    return { teamGroupById: teamGroupById, groupsList: groupsList };
+  }
+
+  function _pairKey(a, b) {
+    return [String(a || ''), String(b || '')].sort().join('|');
+  }
+
+  /**
+   * Align Season 3 preliminary matchups with season3Groups (same source of truth as schedule-check.html):
+   * - Drop stale undated cross-group preliminary rows when teams moved between divisions.
+   * - Deduplicate undated preliminary pairs.
+   * - Synthesize any missing intra-group round-robin matchups so every division (e.g. Fastbreak) matches schedule-check.html.
+   */
+  function _reconcileSeason3PreliminaryGames(allRegular, teams, s3Groups) {
+    var idx = _buildS3PreliminaryIndex(s3Groups);
+    if (!idx.groupsList.length) return allRegular;
+
+    var teamById = {};
+    (teams || []).forEach(function (t) { teamById[String(t.id)] = t; });
+
+    var kept = [];
+    var prelimPairKeys = {};
+
+    // Pass 1: Keep all non-preliminary games and all dated/completed preliminary games first
+    (allRegular || []).forEach(function (g) {
+      if (_phaseOfGame(g) !== 'preliminary') {
+        kept.push(g);
+        return;
+      }
+      var hasDateOrDone = _isPublishedGame(g) || !!String(g.date || '').trim();
+      if (!hasDateOrDone) return;
+      var hg = idx.teamGroupById[String(g.homeTeamId)];
+      var ag = idx.teamGroupById[String(g.awayTeamId)];
+      if (hg && ag && hg.groupId === ag.groupId) {
+        g.groupId = hg.groupId;
+      }
+      prelimPairKeys[_pairKey(g.homeTeamId, g.awayTeamId)] = true;
+      kept.push(g);
+    });
+
+    // Pass 2: Keep valid undated intra-group preliminary games, dropping stale cross-group rows
+    (allRegular || []).forEach(function (g) {
+      if (_phaseOfGame(g) !== 'preliminary') return;
+      var hasDateOrDone = _isPublishedGame(g) || !!String(g.date || '').trim();
+      if (hasDateOrDone) return;
+      if (!g.homeTeamId || !g.awayTeamId) return;
+      var hg = idx.teamGroupById[String(g.homeTeamId)];
+      var ag = idx.teamGroupById[String(g.awayTeamId)];
+      if (hg && ag && hg.groupId !== ag.groupId) return; // stale cross-group fixture
+      var key = _pairKey(g.homeTeamId, g.awayTeamId);
+      if (prelimPairKeys[key]) return;
+      if (hg && ag && hg.groupId === ag.groupId) {
+        g.groupId = hg.groupId;
+      }
+      prelimPairKeys[key] = true;
+      kept.push(g);
+    });
+
+    // Pass 3: Add any missing intra-group round-robin pairs from season3Groups.preliminary
+    idx.groupsList.forEach(function (group) {
+      var ids = group.teamIds;
+      for (var i = 0; i < ids.length; i++) {
+        for (var j = i + 1; j < ids.length; j++) {
+          var a = ids[i], b = ids[j];
+          var key = _pairKey(a, b);
+          if (prelimPairKeys[key]) continue;
+          var homeTeam = teamById[a] || {};
+          var awayTeam = teamById[b] || {};
+          kept.push({
+            id: '',
+            seasonId: currentSeasonId,
+            type: 'regular',
+            phase: 'preliminary',
+            groupId: group.groupId,
+            homeTeamId: a,
+            awayTeamId: b,
+            homeTeamName: homeTeam.name || a,
+            awayTeamName: awayTeam.name || b,
+            _homeJersey: homeTeam.jerseyHome || '',
+            _awayJersey: awayTeam.jerseyAway || '',
+            date: '',
+            time: '',
+            venue: '',
+            status: 'scheduled',
+            _synthetic: true
+          });
+          prelimPairKeys[key] = true;
+        }
+      }
+    });
+
+    return kept;
+  }
+
+  function _populateTeamFilter(teams, allGames, s3Groups) {
     if (!teamFilter) return;
     var prev = teamFilter.value || '';
-    var s3GroupNames = { A: 'Clutch', B: 'Fastbreak', C: 'Crossover' };
+    var s3Index = _buildS3PreliminaryIndex(s3Groups);
     var gameDivByTeam = {};
     (allGames || []).forEach(function (g) {
-      if (String(g.phase || '').trim().toLowerCase() !== 'preliminary') return;
-      var label = s3GroupNames[String(g.groupId || '').trim().toUpperCase()];
+      if (_phaseOfGame(g) !== 'preliminary') return;
+      var label = S3_GROUP_NAMES[String(g.groupId || '').trim().toUpperCase()];
       if (!label) return;
       if (g.homeTeamId) gameDivByTeam[String(g.homeTeamId)] = label;
       if (g.awayTeamId) gameDivByTeam[String(g.awayTeamId)] = label;
@@ -169,7 +296,8 @@
     sorted.forEach(function (t) {
       var opt = document.createElement('option');
       opt.value = t.id;
-      var div = (typeof SeasonRules !== 'undefined') ? SeasonRules.getTeamDivision(t) : '';
+      var s3Div = s3Index.teamGroupById[String(t.id)] ? s3Index.teamGroupById[String(t.id)].label : '';
+      var div = s3Div || ((typeof SeasonRules !== 'undefined') ? SeasonRules.getTeamDivision(t) : '');
       if (!div || div === 'Unassigned') div = gameDivByTeam[String(t.id)] || '';
       opt.textContent = div && div !== 'Unassigned' ? (t.name + ' (' + div + ')') : (t.name || t.id);
       teamFilter.appendChild(opt);
@@ -203,23 +331,30 @@
     _hideEl(scheduleList);
     if (presetMatchupsPanel) presetMatchupsPanel.style.display = 'none';
 
+    var isSeasonThree = typeof SeasonRules !== 'undefined' && SeasonRules.isSeasonThree(currentSeason || currentSeasonId);
     Promise.all([
       API.getSchedule(currentSeasonId),
-      API.getTeams(currentSeasonId)
+      API.getTeams(currentSeasonId),
+      isSeasonThree ? API.get('season3Groups', { seasonId: currentSeasonId }).catch(function () { return null; }) : Promise.resolve(null)
     ])
       .then(function (results) {
         var rawGames = results[0] || [];
         var teams = results[1] || [];
+        var s3Groups = results[2] || null;
         var allRegular = _allRegularSeasonGames(rawGames);
         _enrichGamesWithTeams(allRegular, teams);
+        if (isSeasonThree && s3Groups) {
+          allRegular = _reconcileSeason3PreliminaryGames(allRegular, teams, s3Groups);
+        }
         var published = allRegular.filter(_isPublishedGame);
 
         _teamsCache = teams;
+        _s3GroupsCache = s3Groups;
         _allRegularGamesCache = allRegular;
         _publishedGamesCache = published;
 
         _hideEl(scheduleLoading);
-        _populateTeamFilter(teams, allRegular);
+        _populateTeamFilter(teams, allRegular, s3Groups);
         _renderScheduleFormatNote(published, teams);
         _applyTeamFilter();
       })
@@ -313,7 +448,7 @@
       var oppName = isHome ? (g.awayTeamName || g.awayTeamId) : (g.homeTeamName || g.homeTeamId);
       var oppJersey = isHome ? (g._awayJersey || '') : (g._homeJersey || '');
       var oppJerseyHtml = oppJersey ? ' <span class="jersey-badge" style="' + _jerseyStyle(oppJersey) + '"></span>' : '';
-      var sideLabel = isHome ? '主（淺）' : '客（深）';
+      var sideLabel = g._synthetic ? '待定主客' : (isHome ? '主（淺）' : '客（深）');
       var divLabel = _formatGameDivisionLabel(g, context);
 
       var scheduleInfo = '';
